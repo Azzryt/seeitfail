@@ -10,10 +10,12 @@ the copy exactly what the record says the original was.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import tempfile
 from dataclasses import dataclass
+from typing import BinaryIO
 
 from seeitfail import edit
 
@@ -49,10 +51,51 @@ def folder() -> pathlib.Path:
 
 
 def restore_all(where: pathlib.Path | None = None) -> list[Result]:
-    """Put back every file whose copy a stopped run left in [where] (the temp folder)."""
+    """Put back every file whose copy a stopped run left in [where] (the temp folder).
+
+    Every record is opened and locked first.  A record a run still holds names
+    a file that run is changing, and no copy is written to that file, even one
+    a stopped run left that still matches it.  The free records go newest
+    first: a file a second killed run changed again goes back to what the
+    first run found.
+    """
     where = where or folder()
     records, copies = _found(where)
-    results = [_restore_one(record) for record in records]
+    results: list[Result] = []
+    finished: list[pathlib.Path] = []
+    with contextlib.ExitStack() as stack:
+        free: list[tuple[pathlib.Path, BinaryIO]] = []
+        busy: set[str] = set()
+        for record in records:
+            try:
+                handle = stack.enter_context(record.open("rb"))
+            except OSError as exc:
+                copy = edit.copy_of(record)
+                results.append(
+                    Result(NOT_RESTORED, str(copy), f"its record cannot be read ({_why(exc)})")
+                )
+                continue
+            if edit.lock(handle):
+                free.append((record, handle))
+                continue
+            copy = edit.copy_of(record)
+            results.append(
+                Result(IN_USE, str(copy), "a run that is still going holds it; left alone")
+            )
+            with contextlib.suppress(ValueError):
+                busy.add(str(_read(handle.read()).file))
+        free.sort(key=lambda pair: _age(pair[0]), reverse=True)
+        for record, handle in free:
+            result, done = _restore_one(record, handle, busy)
+            results.append(result)
+            if done:
+                finished.append(record)
+    # Deleted once every record is closed: Windows deletes no open file.  The
+    # copy goes before the record, as in edit.applied: a record left alone is
+    # cleared next time, once its file reads as the original.
+    for record in finished:
+        edit.copy_of(record).unlink(missing_ok=True)
+        record.unlink(missing_ok=True)
     claimed = {edit.copy_of(record) for record in records}
     results += [
         Result(
@@ -103,28 +146,27 @@ def _free(record: pathlib.Path) -> bool:
         return True
 
 
-def _restore_one(record: pathlib.Path) -> Result:
+def _age(record: pathlib.Path) -> int:
+    try:
+        return record.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _restore_one(record: pathlib.Path, handle: BinaryIO, busy: set[str]) -> tuple[Result, bool]:
+    """Put back the file of the locked [record]: the result, and whether its copy may go."""
     copy = edit.copy_of(record)
     try:
-        handle = record.open("rb")
-    except OSError as exc:
-        return Result(NOT_RESTORED, str(copy), f"its record cannot be read ({_why(exc)})")
-    with handle:
-        if not edit.lock(handle):
-            return Result(IN_USE, str(copy), "a run that is still going holds it; left alone")
-        try:
-            read = _read(handle.read())
-        except ValueError as exc:
-            return Result(
-                NOT_RESTORED, str(copy), f"its record cannot be read ({exc}); nothing was changed"
-            )
-        result, done = _put_back(read, copy)
-    if done:
-        # The copy goes before the record, as in edit.applied: a record left
-        # alone is cleared next time, once its file reads as the original.
-        copy.unlink(missing_ok=True)
-        record.unlink(missing_ok=True)
-    return result
+        read = _read(handle.read())
+    except ValueError as exc:
+        return Result(
+            NOT_RESTORED, str(copy), f"its record cannot be read ({exc}); nothing was changed"
+        ), False
+    if str(read.file) in busy:
+        return Result(
+            IN_USE, str(read.file), "a run that is still going is changing it; left alone"
+        ), False
+    return _put_back(read, copy)
 
 
 def _read(content: bytes) -> _Record:

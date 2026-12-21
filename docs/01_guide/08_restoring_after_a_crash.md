@@ -33,6 +33,9 @@ lets go of the lock when the run ends, however it ends, so `seeitfail
 restore` can tell a copy a stopped run left from one a run still going is
 using.
 
+When a file was changed by two runs that were both killed, the newest copy
+goes back first, so the file ends as it was before the first run.
+
 ## What it puts back, and what it refuses
 
 For each copy, `restore` checks before it writes anything:
@@ -45,7 +48,7 @@ For each copy, `restore` checks before it writes anything:
 | The file is gone | NOT RESTORED |
 | The record cannot be read, or the copy does not match it | NOT RESTORED: nothing is guessed |
 | A copy with no record | NOT RESTORED: which file it came from is not known |
-| A run that is still going holds it | IN USE: left alone, and not counted |
+| A run that is still going holds it, or is changing the same file | IN USE: left alone, and not counted |
 
 A copy it does not use stays in the temp folder, and the line says where, so
 you can compare it with the file yourself:

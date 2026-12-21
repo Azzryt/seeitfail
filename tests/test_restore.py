@@ -227,6 +227,31 @@ def test_a_copy_a_run_still_going_holds_is_left_alone(tmp_path, temp_folder):
     assert path.read_text(encoding="utf-8") == "limit = 3\n"
 
 
+def test_a_stale_copy_of_a_file_a_run_is_changing_is_left_alone(tmp_path, temp_folder):
+    path = tmp_path / "lib.py"
+    path.write_text("limit = 3\n", encoding="utf-8")
+    killed_mid_run(path, "limit = 4\n", temp_folder)
+    path.write_text("limit = 3\n", encoding="utf-8")
+    with edit.applied(path, b"limit = 3\n", b"limit = 4\n"):
+        results = restore.restore_all()
+        assert [result.kind for result in results] == [restore.IN_USE, restore.IN_USE]
+        assert path.read_text(encoding="utf-8") == "limit = 4\n"
+    assert path.read_text(encoding="utf-8") == "limit = 3\n"
+
+
+def test_a_file_two_killed_runs_changed_goes_back_to_what_the_first_found(tmp_path, temp_folder):
+    path = tmp_path / "lib.py"
+    path.write_text("limit = 3\n", encoding="utf-8")
+    killed_mid_run(path, "limit = 4\n", temp_folder)
+    killed_mid_run(path, "limit = 5\n", temp_folder)
+
+    results = restore.restore_all()
+
+    assert [result.kind for result in results] == [restore.RESTORED, restore.RESTORED]
+    assert path.read_text(encoding="utf-8") == "limit = 3\n"
+    assert left_behind(temp_folder) == []
+
+
 def test_a_file_that_reads_back_different_is_reported(tmp_path, temp_folder, monkeypatch):
     path = tmp_path / "lib.py"
     path.write_text("limit = 3\n", encoding="utf-8")

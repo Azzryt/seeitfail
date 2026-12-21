@@ -130,7 +130,7 @@
     {
       "name": "restore leaves the copy and record of a file it put back",
       "file": "src/seeitfail/restore.py",
-      "old": "        copy.unlink(missing_ok=True)\n        record.unlink(missing_ok=True)",
+      "old": "        edit.copy_of(record).unlink(missing_ok=True)\n        record.unlink(missing_ok=True)",
       "new": "        pass",
       "cmd": [
         "python",
@@ -184,8 +184,8 @@
     {
       "name": "a record that is not JSON stops restore",
       "file": "src/seeitfail/restore.py",
-      "old": "        except ValueError as exc:",
-      "new": "        except KeyError as exc:",
+      "old": "    except ValueError as exc:",
+      "new": "    except KeyError as exc:",
       "cmd": [
         "python",
         "-m",
@@ -328,8 +328,8 @@
     {
       "name": "restore writes a file a run still going holds",
       "file": "src/seeitfail/restore.py",
-      "old": "        if not edit.lock(handle):",
-      "new": "        if False:",
+      "old": "            if edit.lock(handle):\n                free.append((record, handle))",
+      "new": "            if True:\n                free.append((record, handle))",
       "cmd": [
         "python",
         "-m",
@@ -341,6 +341,42 @@
       ],
       "expect": [
         "FAILED tests/test_restore.py::test_a_copy_a_run_still_going_holds_is_left_alone"
+      ]
+    },
+    {
+      "name": "a stale copy is written over a file a run is changing",
+      "file": "src/seeitfail/restore.py",
+      "old": "    if str(read.file) in busy:",
+      "new": "    if False:",
+      "cmd": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_restore.py::test_a_stale_copy_of_a_file_a_run_is_changing_is_left_alone"
+      ],
+      "expect": [
+        "FAILED tests/test_restore.py::test_a_stale_copy_of_a_file_a_run_is_changing_is_left_alone"
+      ]
+    },
+    {
+      "name": "the oldest copy of a file goes back first",
+      "file": "src/seeitfail/restore.py",
+      "old": "reverse=True)",
+      "new": "reverse=False)",
+      "cmd": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_restore.py::test_a_file_two_killed_runs_changed_goes_back_to_what_the_first_found"
+      ],
+      "expect": [
+        "FAILED tests/test_restore.py::test_a_file_two_killed_runs_changed_goes_back_to_what_the_first_found"
       ]
     },
     {

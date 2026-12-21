@@ -20,6 +20,7 @@ COPY_PREFIX = "seeitfail-"
 RECORD_PREFIX = "seeitfail-record-"
 RECORD_SUFFIX = ".json"
 RECORD_FORMAT = 1
+_LOCKED_BYTE = 1 << 30
 
 
 class RestoreError(RuntimeError):
@@ -111,13 +112,15 @@ def lock(handle: BinaryIO) -> bool:
 
     The system drops the lock when the process that took it ends, even by a
     kill or a power cut, so the lock tells a record still in use from one a
-    stopped run left.
+    stopped run left.  On Windows the locked byte lies far past the record's
+    end, because Windows refuses to read a locked byte: a record in use can
+    still be read, to learn which file its run is changing.
     """
     try:
         if os.name == "nt":
             import msvcrt
 
-            handle.seek(0)
+            handle.seek(_LOCKED_BYTE)
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
@@ -125,6 +128,8 @@ def lock(handle: BinaryIO) -> bool:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return False
+    finally:
+        handle.seek(0)
     return True
 
 
