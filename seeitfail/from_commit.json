@@ -240,6 +240,14 @@
       "new": "        if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_changes_a_few_lines_apart_are_one_hunk"],
       "expect": ["FAILED tests/test_from_commit.py::test_changes_a_few_lines_apart_are_one_hunk"]
+    },
+    {
+      "name": "a test whose name holds the commit's test is expected",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "    return title.strip() in names",
+      "new": "    return any(name in title for name in names)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_failing_test_is_the_commits_only_by_its_whole_name"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_failing_test_is_the_commits_only_by_its_whole_name"]
     }
   ]
 }

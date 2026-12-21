@@ -233,8 +233,32 @@ def expected(runner: str, output: str, names: Sequence[str]) -> tuple[str, ...]:
     """
     lines = runners.failing_tests(runner, output)
     if names:
-        lines = [line for line in lines if any(name in line for name in names)]
+        lines = [line for line in lines if _named(runner, line, names)]
     return tuple(sorted({expect_text(runner, line) for line in lines} - {""}))
+
+
+# What comes before a test's own name on the line node --test prints for its failure.
+_NODE_MARK = re.compile(r"^(?:not ok \d+ - |✖ )")
+
+
+def _named(runner: str, line: str, names: Sequence[str]) -> bool:
+    """Whether the failing test on [line] is one of [names].
+
+    Jest, Vitest and node --test print the test's own name last, after its
+    suites, and the whole name is compared: a test called ``caps`` is not the
+    test ``caps the payment``.  pytest and go test run only the named tests,
+    so any of their failures is one of them.
+    """
+    text = runners.without_durations(line).strip()
+    if runner == runners.JEST:
+        title = text.removeprefix("● ").rpartition(" \u203a ")[2]
+    elif runner == runners.VITEST:
+        title = text.rpartition(" > ")[2]
+    elif runner == runners.NODE:
+        title = _NODE_MARK.sub("", text)
+    else:
+        return any(name in text for name in names)
+    return title.strip() in names
 
 
 def _try(

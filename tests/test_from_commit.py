@@ -324,7 +324,8 @@ def test_only_the_commits_own_tests_are_expected():
         "Tests: 2 failed, 2 total\n"
     )
 
-    assert from_commit.expected(runners.JEST, output, ["never gives back more"]) == (
+    names = ["never gives back more than was paid"]
+    assert from_commit.expected(runners.JEST, output, names) == (
         "● refund \u203a never gives back more than was paid",
     )
     assert len(from_commit.expected(runners.JEST, output, [])) == 2
@@ -371,6 +372,24 @@ def test_a_test_in_a_class_is_named_as_pytest_names_it():
 
     assert from_commit._enclosing(after.split("\n"), 2, runners.PYTEST) == (
         "TestRefunds::test_capped"
+    )
+
+
+def test_a_failing_test_is_the_commits_only_by_its_whole_name():
+    jest = "  ● refund \u203a caps\n  ● refund \u203a caps the payment\n"
+    vitest = (
+        " FAIL  src/refunds.test.js > refund > caps\n"
+        " FAIL  src/refunds.test.js > refund > caps the payment\n"
+    )
+    node = "not ok 1 - caps\nnot ok 2 - caps the payment\n✖ caps (1.234ms)\n"
+
+    assert from_commit.expected(runners.JEST, jest, ["caps"]) == ("● refund \u203a caps",)
+    assert from_commit.expected(runners.VITEST, vitest, ["caps"]) == (
+        "FAIL src/refunds.test.js > refund > caps",
+    )
+    assert from_commit.expected(runners.NODE, node, ["caps"]) == (
+        "not ok 1 - caps",
+        "✖ caps",
     )
 
 
