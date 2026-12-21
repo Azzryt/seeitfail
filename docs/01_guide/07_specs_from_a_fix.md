@@ -5,20 +5,42 @@ the fix is the code to break, and the new test is the one that must notice.
 `seeitfail from-commit` writes that spec for you, so every bug you fix can
 stay guarded.
 
+Here the commit capped a refund at what was paid, added a test for it, and
+reworded the module's first line:
+
 ```console
-$ seeitfail from-commit 3f2a1b9 --out seeitfail/refunds-cap.txt
+$ seeitfail from-commit 966f50a --out seeitfail/refunds-cap.txt
 `pytest tests/test_refunds.py::test_refund_capped_at_payment` passes with the fix in place
-WRITTEN billing/refunds.py, line 41: FAILED tests/test_refunds.py::test_refund_capped_at_payment
-NOT WRITTEN billing/refunds.py, line 3: undoing it fails none of the commit's tests
+NOT WRITTEN billing/refunds.py, line 1: undoing it fails none of the commit's tests
+WRITTEN billing/refunds.py, line 15: FAILED tests/test_refunds.py::test_refund_capped_at_payment
 left alone tests/test_refunds.py: a test file
 1 of 2 code hunks guarded, in seeitfail/refunds-cap.txt; review the spec before you keep it
 ```
 
+The spec it wrote:
+
+```text
+about: Guards the fix in commit 966f50a: Never refund more than was paid
+
+=== undo 966f50a in billing/refunds.py, line 15
+file: billing/refunds.py
+cmd: pytest tests/test_refunds.py::test_refund_capped_at_payment
+expect: FAILED tests/test_refunds.py::test_refund_capped_at_payment
+--- old
+    return min(amount, paid)
+--- new
+    return amount
+--- end
+```
+
 ## What it does
 
-1. It reads the commit's changes. Test files are left alone, and so are
-   docs (`.md`, `.rst`, `.adoc`, the README and the changelog) and the specs
-   in your `seeitfail` folder. Everything else is code.
+1. It reads the commit's changes. Test files are left alone: files named
+   as tests, such as `test_refunds.py`, `refunds_test.go` or
+   `refunds.test.js`, and every file in a folder named `test`, `tests`,
+   `__tests__`, `spec`, `specs` or `testdata`. So are docs (`.md`, `.rst`,
+   `.adoc`, the README and the changelog) and the specs in your `seeitfail`
+   folder. Everything else is code.
 2. It runs the tests the commit added or changed, once, with the fix in
    place. They must pass: a test that already fails would make every
    undone hunk look caught.
@@ -62,14 +84,15 @@ The runner is chosen from the commit's test files:
 | JavaScript or TypeScript | `npx jest`, `npx vitest run` or `node --test`, from the nearest `package.json`, with each test file |
 
 For Jest, Vitest and node --test the whole test file runs, and only the
-failures of the tests the commit changed become `expect` lines.
+failures of the tests the commit changed, each matched by its whole name,
+become `expect` lines.
 
 To start the runner your own way, give `--cmd`. The tests are added after
 it:
 
 ```sh
-seeitfail from-commit 3f2a1b9 --cmd "python -m pytest -q -p no:cacheprovider"
-seeitfail from-commit 3f2a1b9 --cmd "go test -count=1"
+seeitfail from-commit 966f50a --cmd "python -m pytest -q -p no:cacheprovider"
+seeitfail from-commit 966f50a --cmd "go test -count=1"
 ```
 
 `--cmd` must run pytest, go test, Jest, Vitest or node --test: those are the
