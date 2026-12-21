@@ -13,7 +13,7 @@ import pathlib
 import sys
 from collections.abc import Sequence
 
-from seeitfail import __version__, check, colour, find, process, run, spec
+from seeitfail import __version__, check, colour, find, from_commit, process, run, spec
 from seeitfail.edit import RestoreError
 from seeitfail.spec import Spec, SpecError
 
@@ -34,7 +34,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return args.handler(args)
-    except (SpecError, UsageError, RestoreError) as exc:
+    except (SpecError, UsageError, RestoreError, from_commit.CommitError) as exc:
         _error(str(exc))
         return 2
     except KeyboardInterrupt:
@@ -143,6 +143,31 @@ def _parser() -> argparse.ArgumentParser:
         help="the specs to search (default: the seeitfail folder; may be given more than once)",
     )
     find_command.set_defaults(handler=_find)
+
+    from_commit_command = commands.add_parser(
+        "from-commit",
+        parents=[shared],
+        help="write the spec that keeps a bug fix guarded, from the commit that made it",
+        description=(
+            "Undo each code hunk of a commit that fixes a bug, one at a time, run the tests the "
+            "commit adds or changes, and put the code back.  Prints a spec for the hunks a test "
+            "noticed, for you to review; nothing is applied."
+        ),
+    )
+    from_commit_command.add_argument("commit", metavar="SHA", help="the commit that fixes the bug")
+    from_commit_command.add_argument(
+        "--cmd",
+        metavar="CMD",
+        help="the command that starts the test runner; the commit's tests are added to it "
+        "(default: pytest, go test, npx jest, npx vitest run or node --test, from the test files)",
+    )
+    from_commit_command.add_argument(
+        "--out",
+        type=pathlib.Path,
+        metavar="FILE",
+        help="write the spec to FILE, a new .txt or .json file, instead of printing it",
+    )
+    from_commit_command.set_defaults(handler=_from_commit)
     return parser
 
 
@@ -243,6 +268,49 @@ def _find(args: argparse.Namespace) -> int:
         print(f"{_shown(item.spec)} | {where} | {item.name}")
     print(f"{_count(len(found), 'mutation')} anchored in {_shown(args.file)}")
     return 1 if any(item.line is None for item in found) else 0
+
+
+def _from_commit(args: argparse.Namespace) -> int:
+    root = args.root.resolve() if args.root else spec.project_root(pathlib.Path.cwd())
+    # A spec that was reviewed and kept must not be replaced by one nobody has read.
+    if args.out is not None and args.out.exists():
+        raise UsageError(f"{args.out} already exists; give --out a new file")
+    prefix = None
+    if args.cmd is not None:
+        try:
+            prefix = spec.split_command(args.cmd)
+        except ValueError:
+            raise UsageError("--cmd has a quote that is never closed") from None
+        if not prefix:
+            raise UsageError("--cmd is empty")
+
+    def say(line: str) -> None:
+        print(line, file=sys.stderr, flush=True)
+
+    with process.interrupted_by_sigterm():
+        result = from_commit.build(root, args.commit, prefix=prefix, report=say)
+    for line in result.skipped:
+        say(f"left alone {line}")
+    written = result.mutations
+    if written:
+        as_json = args.out is not None and args.out.suffix.lower() == ".json"
+        text = from_commit.render(result, as_json=as_json)
+        if args.out is None:
+            sys.stdout.write(text)
+        elif args.out.suffix.lower() != ".json" and from_commit.needs_json(text):
+            raise UsageError(
+                "the spec holds a line that a text spec cannot, such as --- end; "
+                "write it with --out to a .json file"
+            )
+        else:
+            args.out.write_text(text, encoding="utf-8", newline="\n")
+    total = len(result.outcomes)
+    where = f", in {_shown(args.out)}" if args.out is not None and written else ""
+    say(
+        f"{len(written)} of {_count(total, 'code hunk')} guarded{where}"
+        + ("; review the spec before you keep it" if written else "")
+    )
+    return 0 if written and len(written) == total else 1
 
 
 def _load(args: argparse.Namespace) -> list[Spec]:

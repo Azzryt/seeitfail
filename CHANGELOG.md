@@ -8,6 +8,10 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
   agent to prove each test it writes can fail, by writing a spec, running it
   and reporting the verdict. The repository is also a Claude Code plugin, and
   `npx skills add Marshal-GG/seeitfail` installs the skill for other agents.
+- `seeitfail from-commit SHA` writes the spec that keeps a bug fix guarded:
+  it undoes each code hunk of the commit, runs the tests the commit added or
+  changed, and prints a mutation for each hunk a test noticed, for you to
+  review. Hunks no test noticed are listed, not written.
 
 ## 2026.12.6 (2026-12-21)
 

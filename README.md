@@ -120,6 +120,7 @@ seeitfail run [SPEC...]     # break the code, run the tests, put the code back
 seeitfail check [SPEC...]   # check that every spec still matches the code; runs nothing
 seeitfail list [SPEC...]    # list the mutations
 seeitfail find FILE         # list the mutations that depend on a file
+seeitfail from-commit SHA   # write the spec that keeps a bug fix guarded, from its commit
 ```
 
 Without a SPEC, seeitfail reads every spec (`.txt` or `.json`) in the `seeitfail` folder at the

@@ -10,6 +10,7 @@
 | [Continuous integration](01_guide/04_continuous_integration.md) | Running seeitfail in GitHub Actions, as a pre-commit hook, or in any CI |
 | [When code moves](01_guide/05_when_code_moves.md) | Keeping specs up to date with `check` and `find` |
 | [With a coding agent](01_guide/06_coding_agents.md) | The skill that teaches a coding agent to prove its tests can fail, and how to install it |
+| [Specs from a fix](01_guide/07_specs_from_a_fix.md) | Writing the spec that keeps a bug fix guarded, from the commit that fixed it |
 | [Releasing](05_infrastructure/runbooks/01_releasing.md) | Publishing a new version (for maintainers) |
 | [Roadmap](10_planning/01_roadmap.md) | What may come next |
 | [Development](12_guidelines/01_development.md) | Working on seeitfail itself |
