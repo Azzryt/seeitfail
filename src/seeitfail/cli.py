@@ -13,7 +13,7 @@ import pathlib
 import sys
 from collections.abc import Sequence
 
-from seeitfail import __version__, check, colour, find, from_commit, process, run, spec
+from seeitfail import __version__, check, colour, find, from_commit, process, restore, run, spec
 from seeitfail.edit import RestoreError
 from seeitfail.spec import Spec, SpecError
 
@@ -168,6 +168,17 @@ def _parser() -> argparse.ArgumentParser:
         help="write the spec to FILE, a new .txt or .json file, instead of printing it",
     )
     from_commit_command.set_defaults(handler=_from_commit)
+
+    restore_command = commands.add_parser(
+        "restore",
+        help="put back the files a run that was killed left changed",
+        description=(
+            "Find the copies of originals that a killed run left in the temp folder, and put "
+            "each file back byte for byte.  A file that has changed since the run wrote it is "
+            "refused, not overwritten."
+        ),
+    )
+    restore_command.set_defaults(handler=_restore)
     return parser
 
 
@@ -184,6 +195,21 @@ def _run(args: argparse.Namespace) -> int:
             raise UsageError(f"no mutation's name contains {wanted}")
     if args.low_priority:
         process.lower_priority()
+    # A file a killed run left broken makes its clean run fail, or its old text
+    # vanish, and the run would only say SKIP.  The run still goes ahead: the
+    # copies may belong to another project, and putting them back is for you
+    # to choose.
+    left = restore.waiting()
+    if left == 1:
+        _error(
+            f"a run that was stopped left 1 copy of an original in {restore.folder()}; "
+            "seeitfail restore puts its file back"
+        )
+    elif left:
+        _error(
+            f"a run that was stopped left {left} copies of originals in {restore.folder()}; "
+            "seeitfail restore puts their files back"
+        )
 
     paint = colour.for_stream(sys.stdout)
     several = len(specs) > 1
@@ -311,6 +337,20 @@ def _from_commit(args: argparse.Namespace) -> int:
         + ("; review the spec before you keep it" if written else "")
     )
     return 0 if written and len(written) == total else 1
+
+
+def _restore(args: argparse.Namespace) -> int:
+    results = restore.restore_all()
+    if not results:
+        print(f"nothing to restore: no run left a copy in {restore.folder()}")
+        return 0
+    for result in results:
+        print(result)
+    counted = [result for result in results if result.kind != restore.IN_USE]
+    back = sum(result.kind in (restore.RESTORED, restore.ALREADY_BACK) for result in counted)
+    print()
+    print(f"{back} of {_count(len(counted), 'file')} put back")
+    return 0 if back == len(counted) else 1
 
 
 def _load(args: argparse.Namespace) -> list[Spec]:

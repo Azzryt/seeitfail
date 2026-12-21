@@ -14,6 +14,11 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
   review. Hunks no test noticed are listed, not written.
 - `check` also reports an `expect` that holds a duration in milliseconds,
   such as `(1.234ms)` on a node --test line.
+- `seeitfail restore` puts back the files a run killed outright (`kill -9`,
+  a crash, a power cut) left changed, from the copies it keeps in the temp
+  folder. A file that has changed since the run wrote it is refused, not
+  overwritten. `seeitfail run` warns at its start when such copies are
+  waiting.
 
 ## 2026.12.6 (2026-12-21)
 
