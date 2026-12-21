@@ -19,6 +19,12 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
   folder. A file that has changed since the run wrote it is refused, not
   overwritten. `seeitfail run` warns at its start when such copies are
   waiting.
+- When a mutation's old text has moved, `check` offers the mutation as it
+  would fit the code now: the closest match in the file, with the new text
+  changed the same way. Nothing is offered when the match is not close, when
+  two places match about as well, or when the code changed where the mutation
+  edits it. `check --fix` writes the offers into their specs, changing nothing
+  else; each is unproved until it runs.
 
 ## 2026.12.6 (2026-12-21)
 

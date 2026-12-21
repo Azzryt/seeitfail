@@ -13,7 +13,19 @@ import pathlib
 import sys
 from collections.abc import Sequence
 
-from seeitfail import __version__, check, colour, find, from_commit, process, restore, run, spec
+from seeitfail import (
+    __version__,
+    check,
+    colour,
+    find,
+    from_commit,
+    process,
+    reanchor,
+    restore,
+    rewrite,
+    run,
+    spec,
+)
 from seeitfail.edit import RestoreError
 from seeitfail.spec import Spec, SpecError
 
@@ -105,6 +117,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     check_command.add_argument(
         "--verbose", action="store_true", help="list every mutation, not only the stale ones"
+    )
+    check_command.add_argument(
+        "--fix",
+        action="store_true",
+        help="write each mutation offered for code that moved into its spec, "
+        "changing nothing else in the file",
     )
     check_command.set_defaults(handler=_check)
 
@@ -246,23 +264,79 @@ def _check(args: argparse.Namespace) -> int:
     specs = _load(args)
     paint = colour.for_stream(sys.stdout)
     several = len(specs) > 1
-    total = stale = 0
+    total = stale = offered = 0
+    fixed: list[str] = []
     for one in specs:
         # Once per spec: finding the path to show costs two lookups on disk.
         prefix = f"{_shown(one.path)}: " if several else ""
-        for mutation in one.mutations:
+        offers: dict[int, rewrite.Texts] = {}
+        for index, mutation in enumerate(one.mutations):
             total += 1
             label = prefix + mutation.name
             problems = check.problems(mutation, one.root)
             if problems:
                 stale += 1
                 print(paint.line(f"STALE {label}: {'; '.join(problems)}"))
+                found = check.reanchored(mutation, one.root)
+                if isinstance(found, reanchor.Offer):
+                    offered += 1
+                    offers[index] = (found.old, found.new)
+                    _show_offer(found)
+                elif found:
+                    print(f"  nothing offered: {found}")
             elif args.verbose:
                 print(f"ok {label}")
+        if args.fix and offers:
+            base = args.root.resolve() if args.root else None
+            rewrite.write(one.path, offers, base)
+            again = spec.load(one.path, base)
+            for index in offers:
+                mutation = again.mutations[index]
+                problems = check.problems(mutation, again.root)
+                if problems:
+                    print(
+                        paint.line(
+                            f"STALE {prefix}{mutation.name}, as fixed: {'; '.join(problems)}"
+                        )
+                    )
+                else:
+                    fixed.append(
+                        f"seeitfail run {_shown(one.path)} --only {_quoted(mutation.name)}"
+                    )
     if stale or args.verbose:
         print()
-    print(paint.count(f"{total - stale} of {_count(total, 'mutation')} up to date", not stale))
-    return 1 if stale else 0
+    if fixed:
+        print(
+            f"Fixed {_count(len(fixed), 'mutation')} in the specs; unproved until "
+            f"{'it runs' if len(fixed) == 1 else 'they run'}:"
+        )
+        for command in fixed:
+            print(f"  {command}")
+        print()
+    elif offered:
+        print(
+            f"{_count(offered, 'mutation')} offered; check --fix writes "
+            f"{'it' if offered == 1 else 'them'} into the specs\n"
+        )
+    up_to_date = total - stale + len(fixed)
+    print(
+        paint.count(f"{up_to_date} of {_count(total, 'mutation')} up to date", up_to_date == total)
+    )
+    return 0 if up_to_date == total else 1
+
+
+def _show_offer(found: reanchor.Offer) -> None:
+    print(
+        f"  it moved to line {found.line} ({round(found.alike * 100)}% alike); "
+        "this mutation would fit it, unproved until it runs:"
+    )
+    for label, text in (("old", found.old), ("new", found.new)):
+        for number, line in enumerate(text.split("\n")):
+            print(f"    {label if number == 0 else '   '} | {line}".rstrip())
+
+
+def _quoted(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _list(args: argparse.Namespace) -> int:
