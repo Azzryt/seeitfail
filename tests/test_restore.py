@@ -287,6 +287,18 @@ def test_restore_leaves_a_run_still_going_out_of_its_count(tmp_path, temp_folder
     assert out.endswith("\n1 of 1 file put back\n")
 
 
+def test_restore_says_when_every_copy_belongs_to_a_run_still_going(tmp_path, temp_folder, capsys):
+    path = tmp_path / "going.py"
+    path.write_text("limit = 3\n", encoding="utf-8")
+
+    with edit.applied(path, b"limit = 3\n", b"limit = 4\n"):
+        assert cli.main(["restore"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("IN USE ")
+    assert out.endswith("\nnothing to put back: every copy belongs to a run that is still going\n")
+
+
 def test_run_warns_when_a_stopped_run_left_a_copy(tmp_path, temp_folder, capsys):
     other = tmp_path / "other.py"
     other.write_text("limit = 3\n", encoding="utf-8")

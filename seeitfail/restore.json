@@ -452,6 +452,24 @@
       ]
     },
     {
+      "name": "a run still going is reported as 0 of 0 files put back",
+      "file": "src/seeitfail/cli.py",
+      "old": "    if not counted:\n",
+      "new": "    if False:\n",
+      "cmd": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_restore.py::test_restore_says_when_every_copy_belongs_to_a_run_still_going"
+      ],
+      "expect": [
+        "FAILED tests/test_restore.py::test_restore_says_when_every_copy_belongs_to_a_run_still_going"
+      ]
+    },
+    {
       "name": "run says nothing of copies a stopped run left",
       "file": "src/seeitfail/cli.py",
       "old": "    left = restore.waiting()",

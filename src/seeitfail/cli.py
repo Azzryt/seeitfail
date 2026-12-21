@@ -349,6 +349,9 @@ def _restore(args: argparse.Namespace) -> int:
     counted = [result for result in results if result.kind != restore.IN_USE]
     back = sum(result.kind in (restore.RESTORED, restore.ALREADY_BACK) for result in counted)
     print()
+    if not counted:
+        print("nothing to put back: every copy belongs to a run that is still going")
+        return 0
     print(f"{back} of {_count(len(counted), 'file')} put back")
     return 0 if back == len(counted) else 1
 
