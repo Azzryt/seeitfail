@@ -260,9 +260,14 @@ def missing_expectations(expect: Sequence[str], output: str) -> list[str]:
 
 
 _TIMED_EXPECT = re.compile(
-    r"\(\d+(?:\.\d+)?s\)|\[(?:<\s*)?\d+(?:\.\d+)? ms\]"
+    r"\(\d+(?:\.\d+)?m?s\)|\[(?:<\s*)?\d+(?:\.\d+)? ms\]"
     r"|\(\d+(?:\.\d+)? seconds\)\.|after \d+(?:\.\d+)? seconds\."
 )
+
+
+def without_durations(text: str) -> str:
+    """[text] with the test durations a runner prints taken out."""
+    return _TIMED_EXPECT.sub("", text)
 
 
 def timed_expects(mutation: Mutation) -> list[str]:

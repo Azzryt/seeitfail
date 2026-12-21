@@ -835,7 +835,7 @@ def test_timed_expects_only_reports_duration_shapes():
         "version (1.2)",
         "retry after 3 attempts",
     )
-    timed = ("case (12s)", "case [1.25 ms]", "case after 2 seconds.")
+    timed = ("case (12s)", "case [1.25 ms]", "case after 2 seconds.", "✖ caps (1.234ms)")
     found = runners.timed_expects(mutation(expect=stable + timed))
     assert len(found) == len(timed)
     assert all(text in problem for text, problem in zip(timed, found, strict=True))

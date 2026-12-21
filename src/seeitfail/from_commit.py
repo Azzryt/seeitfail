@@ -221,7 +221,7 @@ def expect_text(runner: str, line: str) -> str:
     """
     if runner == runners.PYTEST:
         line = line.split(" - ", 1)[0]
-    return re.sub(r"\s+", " ", runners._TIMED_EXPECT.sub("", line)).strip()
+    return re.sub(r"\s+", " ", runners.without_durations(line)).strip()
 
 
 def expected(runner: str, output: str, names: Sequence[str]) -> tuple[str, ...]:

@@ -116,8 +116,8 @@
     {
       "name": "a test's duration stays in expect",
       "file": "src/seeitfail/from_commit.py",
-      "old": "runners._TIMED_EXPECT.sub(\"\", line)",
-      "new": "line",
+      "old": "re.sub(r\"\\s+\", \" \", runners.without_durations(line))",
+      "new": "re.sub(r\"\\s+\", \" \", line)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_expect_leaves_out_what_changes_from_run_to_run"],
       "expect": ["FAILED tests/test_from_commit.py::test_expect_leaves_out_what_changes_from_run_to_run"]
     },
