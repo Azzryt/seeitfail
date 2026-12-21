@@ -372,3 +372,156 @@ def test_a_test_in_a_class_is_named_as_pytest_names_it():
     assert from_commit._enclosing(after.split("\n"), 2, runners.PYTEST) == (
         "TestRefunds::test_capped"
     )
+
+
+def test_a_commit_that_changes_no_code_is_refused(tmp_path):
+    whole = "\n\ndef test_whole():\n    assert refund(5, 5) == 5\n"
+    root = repo(tmp_path, {"tests/test_refunds.py": TEST + whole})
+
+    with pytest.raises(CommitError, match="changes no code"):
+        build(root)
+
+
+def test_a_name_that_is_no_commit_is_refused(tmp_path):
+    root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
+
+    with pytest.raises(CommitError, match="is not a commit"):
+        from_commit.build(root, "no-such-commit", prefix=PYTEST)
+
+
+def test_the_first_commit_is_refused(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q")
+    commit(root, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED}, "refunds")
+
+    with pytest.raises(CommitError, match="has no parent"):
+        build(root)
+
+
+def test_tests_for_two_runners_need_cmd_to_choose(tmp_path):
+    root = repo(
+        tmp_path,
+        {
+            "refunds.py": FIXED,
+            "tests/test_refunds.py": TEST + CAPPED,
+            "web/refunds.test.js": 'test("caps", () => {});\n',
+        },
+    )
+
+    with pytest.raises(CommitError, match="more than one runner"):
+        from_commit.build(root, "HEAD", prefix=None)
+
+
+def test_tests_in_two_projects_are_refused(tmp_path):
+    jest = json.dumps({"devDependencies": {"jest": "^30.0.0"}})
+    changes = []
+    for folder in ("web", "admin"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "package.json").write_text(jest, encoding="utf-8")
+        changes.append(_change(f"{folder}/refunds.test.js", None, 'test("caps");\n', (0, 1)))
+
+    with pytest.raises(CommitError, match="2 different projects"):
+        from_commit._tests(tmp_path, changes, None)
+
+
+def test_test_files_no_runner_runs_are_refused(tmp_path):
+    change = _change("tests/RefundsTest.java", None, "class RefundsTest {}\n", (0, 1))
+
+    with pytest.raises(CommitError, match="knows no runner"):
+        from_commit._tests(tmp_path, [change], None)
+
+
+def test_test_files_that_hold_no_tests_are_refused(tmp_path):
+    change = _change("tests/conftest.py", None, "import refunds\n", (0, 1))
+
+    with pytest.raises(CommitError, match="no test file that pytest runs"):
+        from_commit._tests(tmp_path, [change], None)
+
+
+def test_a_file_deleted_since_is_reported(tmp_path):
+    root = repo(
+        tmp_path,
+        {"refunds.py": FIXED, "notes.py": "NOTE = 2\n", "tests/test_refunds.py": TEST + CAPPED},
+        before={"notes.py": "NOTE = 1\n"},
+    )
+    commit(root, {"notes.py": None}, "notes: gone")
+
+    result = from_commit.build(root, "HEAD~1", prefix=PYTEST)
+
+    gone = [item for item in result.outcomes if item.file == "notes.py"]
+    assert gone and gone[0].reason == "the file is no longer there"
+    assert [m.file for m in result.mutations] == ["refunds.py"]
+
+
+def test_a_fix_rewritten_since_is_reported(tmp_path):
+    root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
+    shorter = "def refund(amount, paid):\n    return min(amount, paid)\n"
+    commit(root, {"refunds.py": shorter}, "refunds: shorter")
+
+    result = from_commit.build(root, "HEAD~1", prefix=PYTEST)
+
+    assert not result.mutations
+    assert result.outcomes[0].reason == "the fixed text is not in the file any more"
+
+
+def test_a_fix_found_twice_even_with_its_surroundings_is_reported(tmp_path):
+    root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
+    commit(root, {"refunds.py": FIXED + "\n\n" + FIXED}, "refunds: twice")
+
+    result = from_commit.build(root, "HEAD~1", prefix=PYTEST)
+
+    assert not result.mutations
+    assert result.outcomes[0].reason == (
+        "the fixed text appears 2 times, even with the lines around it"
+    )
+
+
+def test_a_fix_whose_surroundings_changed_is_reported(tmp_path):
+    whole = FIXED.replace("    return amount\n", "    return int(amount)\n")
+    root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
+    commit(root, {"refunds.py": whole + "\n\n" + whole}, "refunds: twice, in whole numbers")
+
+    result = from_commit.build(root, "HEAD~1", prefix=PYTEST)
+
+    assert not result.mutations
+    assert result.outcomes[0].reason == "the code around the fix has changed since the commit"
+
+
+def test_a_file_that_is_not_utf8_is_left_alone(tmp_path):
+    root = repo(
+        tmp_path,
+        {
+            "refunds.py": FIXED,
+            "names.py": b"CAFE = 'caf\xe9!'\n",
+            "tests/test_refunds.py": TEST + CAPPED,
+        },
+        before={"names.py": b"CAFE = 'caf\xe9'\n"},
+    )
+
+    result = build(root)
+
+    assert "names.py: not UTF-8 text" in result.skipped
+    assert [m.file for m in result.mutations] == ["refunds.py"]
+
+
+def test_changes_a_few_lines_apart_are_one_hunk(tmp_path):
+    before = "def refund(amount, paid):\n    given = amount\n    fee = 0\n    return given - fee\n"
+    after = (
+        "def refund(amount, paid):\n"
+        "    given = min(amount, paid)\n"
+        "    fee = 0\n"
+        "    return given + fee\n"
+    )
+    root = repo(
+        tmp_path,
+        {"refunds.py": after, "tests/test_refunds.py": TEST + CAPPED},
+        before={"refunds.py": before},
+    )
+
+    (outcome,) = build(root).outcomes
+
+    assert outcome.mutation is not None
+    assert outcome.mutation.old == (
+        "    given = min(amount, paid)\n    fee = 0\n    return given + fee"
+    )
