@@ -46,19 +46,33 @@ def run_one(mutation: Mutation, root: pathlib.Path, *, timeout: float | None = N
 
     [timeout] bounds the run unless the mutation sets its own.
     """
+    ran = against(mutation, root, timeout=timeout)
+    if isinstance(ran, str):
+        return Verdict(SKIP, mutation.name, ran)
+    outcome, started = ran
+    return judge(mutation, root, outcome, started)
+
+
+def against(
+    mutation: Mutation, root: pathlib.Path, *, timeout: float | None = None
+) -> tuple[process.Outcome, float] | str:
+    """Run [mutation]'s command against its break, and put the file back.
+
+    How the run ended and when it began, or why the break could not be made.
+    """
     path = root / mutation.file
     if not path.is_file():
-        return Verdict(SKIP, mutation.name, f"file not found: {mutation.file}")
+        return f"file not found: {mutation.file}"
     original = path.read_bytes()
     changed, why = edit.mutated(original, mutation.old, mutation.new, mutation.file)
     if changed is None:
-        return Verdict(SKIP, mutation.name, why)
+        return why
     started = time.time()
     with edit.applied(path, original, changed):
         outcome = process.run(
             mutation.cmd, root / mutation.cwd, timeout=mutation.timeout or timeout
         )
-    return judge(mutation, root, outcome, started)
+    return outcome, started
 
 
 def judge(

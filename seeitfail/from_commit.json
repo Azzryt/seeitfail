@@ -3,7 +3,7 @@
   "mutations": [
     {
       "name": "a test file is undone as code",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/diff.py",
       "old": "    if _TEST_NAME.match(name) or any(part in _TEST_FOLDERS for part in parts[:-1]):",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_test_files_and_docs_are_never_undone"],
@@ -11,7 +11,7 @@
     },
     {
       "name": "documentation is undone as code",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/diff.py",
       "old": "    if name.lower().endswith(_DOCS)",
       "new": "    if False",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_test_files_and_docs_are_never_undone"],
@@ -20,7 +20,7 @@
     {
       "name": "a hunk no test notices is written",
       "file": "src/seeitfail/from_commit.py",
-      "old": "    if verdict.kind != run.CAUGHT:",
+      "old": "    if tried.verdict.kind != run.CAUGHT:",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_hunk_no_test_notices_is_reported_not_written"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_hunk_no_test_notices_is_reported_not_written"]
@@ -28,7 +28,7 @@
     {
       "name": "a run that never compiled is written",
       "file": "src/seeitfail/from_commit.py",
-      "old": "    if runners.compile_error(tests.runner, ran.output):",
+      "old": "    if not tried.compiled:",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_fix_whose_undoing_stops_the_code_compiling_is_not_written"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_fix_whose_undoing_stops_the_code_compiling_is_not_written"]
@@ -36,7 +36,7 @@
     {
       "name": "a run with no failing test of the commit is written",
       "file": "src/seeitfail/from_commit.py",
-      "old": "    if not expect:",
+      "old": "    if not tried.mutation.expect:",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_run_where_no_test_of_the_commit_fails_is_not_written"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_run_where_no_test_of_the_commit_fails_is_not_written"]
@@ -51,7 +51,7 @@
     },
     {
       "name": "a merge commit is read as one change",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/diff.py",
       "old": "    if len(parents) != 1:",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_merge_commit_is_refused"],
@@ -83,7 +83,7 @@
     },
     {
       "name": "a text spec is printed without reading it back",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/trial.py",
       "old": "        if _reads_back(text, \".txt\", mutations):",
       "new": "        if True:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_code_a_text_spec_cannot_hold_is_printed_as_json"],
@@ -91,9 +91,9 @@
     },
     {
       "name": "a fixed text found twice gets no lines around it",
-      "file": "src/seeitfail/from_commit.py",
-      "old": "_MOST_CONTEXT = 10",
-      "new": "_MOST_CONTEXT = 0",
+      "file": "src/seeitfail/diff.py",
+      "old": "MOST_CONTEXT = 10",
+      "new": "MOST_CONTEXT = 0",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_the_fixed_text_gets_lines_around_it_until_it_appears_once"],
       "expect": ["FAILED tests/test_from_commit.py::test_the_fixed_text_gets_lines_around_it_until_it_appears_once"]
     },
@@ -115,7 +115,7 @@
     },
     {
       "name": "a test's duration stays in expect",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/trial.py",
       "old": "re.sub(r\"\\s+\", \" \", runners.without_durations(line))",
       "new": "re.sub(r\"\\s+\", \" \", line)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_expect_leaves_out_what_changes_from_run_to_run"],
@@ -123,7 +123,7 @@
     },
     {
       "name": "a failure of a test the commit did not touch is expected",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/trial.py",
       "old": "    if names:",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_only_the_commits_own_tests_are_expected"],
@@ -131,7 +131,7 @@
     },
     {
       "name": "the undone file is left undone",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/run.py",
       "old": "    with edit.applied(path, original, changed):",
       "new": "    with edit.applied(path, changed, changed):",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_the_file_is_put_back_byte_for_byte"],
@@ -140,14 +140,14 @@
     {
       "name": "a commit that changes no code is read",
       "file": "src/seeitfail/from_commit.py",
-      "old": "    if not any(_kind(change.path) == \"code\" for change in changes):",
+      "old": "    if not any(diff.kind(change.path) == \"code\" for change in changes):",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_commit_that_changes_no_code_is_refused"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_commit_that_changes_no_code_is_refused"]
     },
     {
       "name": "a name that is no commit is read",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/diff.py",
       "old": "    if not sha:",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_name_that_is_no_commit_is_refused"],
@@ -155,7 +155,7 @@
     },
     {
       "name": "the first commit is read",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/diff.py",
       "old": "    if len(parents) != 1:",
       "new": "    if len(parents) > 1:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_the_first_commit_is_refused"],
@@ -204,8 +204,8 @@
     {
       "name": "a fix rewritten since is undone anyway",
       "file": "src/seeitfail/from_commit.py",
-      "old": "        count = current.count(old) if old else 0\n        if count == 0:",
-      "new": "        count = current.count(old) if old else 0\n        if False:",
+      "old": "        if not old or old not in current:",
+      "new": "        if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_fix_rewritten_since_is_reported"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_fix_rewritten_since_is_reported"]
     },
@@ -243,7 +243,7 @@
     },
     {
       "name": "a test whose name holds the commit's test is expected",
-      "file": "src/seeitfail/from_commit.py",
+      "file": "src/seeitfail/trial.py",
       "old": "    return title.strip() in names",
       "new": "    return any(name in title for name in names)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_failing_test_is_the_commits_only_by_its_whole_name"],

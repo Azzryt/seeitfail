@@ -18,20 +18,15 @@ import dataclasses
 import json
 import pathlib
 import re
-import subprocess
-import tempfile
-import time
 from collections.abc import Callable, Sequence
 
-from seeitfail import edit, process, run, runners, spec
+from seeitfail import diff, process, run, runners, trial
+from seeitfail.diff import Change, ChangeError
 from seeitfail.spec import Mutation
 
 # Changes no more than this many unchanged lines apart are one hunk, as git
 # shows them with its usual three lines of context on each side.
 _JOIN = 6
-# How many unchanged lines may be added on each side of a hunk to make its
-# fixed text appear exactly once in the file.
-_MOST_CONTEXT = 10
 
 # The runners from-commit can point at single tests, and the files each runs.
 _SELECTABLE = (runners.PYTEST, runners.GO, runners.JEST, runners.VITEST, runners.NODE)
@@ -44,34 +39,10 @@ _LANGUAGE = {
     runners.NODE: _JS,
 }
 
-_TEST_FOLDERS = frozenset({"test", "tests", "__tests__", "spec", "specs", "testdata"})
-_TEST_NAME = re.compile(
-    r"^(?:test_.+\.py|.+_test\.py|conftest\.py|.+_test\.go|.+\.(?:test|spec)\.[cm]?[jt]sx?"
-    r"|.+_spec\.rb|.+_test\.dart|.+Tests?\.(?:java|kt|cs|swift|php))$"
-)
-_DOCS = (".md", ".rst", ".adoc")
-
 _PY_DEF = re.compile(r"^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)")
 _PY_CLASS = re.compile(r"^([ \t]*)class[ \t]+(\w+)")
 _GO_FUNC = re.compile(r"^func[ \t]+(?:\([^)]*\)[ \t]*)?(\w+)")
 _JS_TEST = re.compile(r"""\b(?:test|it)(?:\.\w+)*\s*\(\s*(['"`])((?:\\.|(?!\1).)+)\1""")
-
-
-class CommitError(Exception):
-    """The commit cannot be turned into a spec at all."""
-
-
-@dataclasses.dataclass(frozen=True)
-class Change:
-    """One file the commit changed: its path below the root, and its text before and after."""
-
-    path: str
-    before: str | None
-    after: str | None
-    text: bool = True
-    # Each changed range as git shows it: lines i1 to i2 before the commit
-    # became lines j1 to j2 after it, counted from 0.
-    ranges: tuple[tuple[int, int, int, int], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -136,20 +107,20 @@ def build(
     files.  [report] receives each line of progress.
     """
     say = report or (lambda line: None)
-    sha, short, subject = _commit(root, commit)
-    changes = _changes(root, sha)
-    if not any(_kind(change.path) == "code" for change in changes):
-        raise CommitError(f"commit {short} changes no code, so there is no fix to undo")
-    tests = [change for change in changes if _kind(change.path) == "test" and change.text]
+    sha, short, subject = diff.commit(root, commit)
+    changes = diff.of_commit(root, sha)
+    if not any(diff.kind(change.path) == "code" for change in changes):
+        raise ChangeError(f"commit {short} changes no code, so there is no fix to undo")
+    tests = [change for change in changes if diff.kind(change.path) == "test" and change.text]
     if not tests:
-        raise CommitError(
+        raise ChangeError(
             f"commit {short} changes no test file, so there is no test to read a failure from"
         )
     chosen = _tests(root, tests, prefix)
 
     clean = process.run(chosen.cmd, root / chosen.cwd)
     if clean.code != 0:
-        raise CommitError(
+        raise ChangeError(
             f"`{' '.join(chosen.cmd)}` fails even with the fix in place, so its failures "
             f"cannot be told apart from the fix's: {clean.summary}"
         )
@@ -158,7 +129,7 @@ def build(
     skipped: list[str] = []
     outcomes: list[Outcome] = []
     for change in changes:
-        kind = _kind(change.path)
+        kind = diff.kind(change.path)
         if not change.text:
             skipped.append(f"{change.path}: not UTF-8 text")
             continue
@@ -173,8 +144,7 @@ def build(
             outcomes.append(outcome)
             say(str(outcome))
             continue
-        current = _current(root, change.path)
-        for item in _hunks(change, current):
+        for item in _hunks(change, diff.now(root, change.path)):
             outcome = (
                 item
                 if isinstance(item, Outcome)
@@ -186,124 +156,44 @@ def build(
     if any(item.mutation for item in outcomes) and runners.restore_run_needed(chosen.cmd):
         again = process.run(chosen.cmd, root / chosen.cwd)
         if again.code != 0:
-            raise CommitError(
+            raise ChangeError(
                 f"`{' '.join(chosen.cmd)}` fails on the restored code: {again.summary}"
             )
     return Result(f"Guards the fix in commit {short}: {subject}", outcomes, skipped)
-
-
-def render(result: Result, *, as_json: bool = False) -> str:
-    """The spec for [result] as text, or as JSON when asked or when text cannot hold it.
-
-    A text spec is read back before it is used: code holding a line such as
-    ``--- end`` would end its block early and come back changed, so that spec
-    is written as JSON instead.
-    """
-    mutations = result.mutations
-    if not as_json:
-        text = _text(result.about, mutations)
-        if _reads_back(text, ".txt", mutations):
-            return text
-    data = {"about": result.about, "mutations": [_entry(m) for m in mutations]}
-    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-
-
-def needs_json(text: str) -> bool:
-    """Whether [text], from ``render``, is a JSON spec."""
-    return text.startswith("{")
-
-
-def expect_text(runner: str, line: str) -> str:
-    """A failing test's line, without what can change from run to run.
-
-    pytest's message after `` - `` and every runner's test durations are left
-    out, so the text matches the next run of the same failure.
-    """
-    if runner == runners.PYTEST:
-        line = line.split(" - ", 1)[0]
-    return re.sub(r"\s+", " ", runners.without_durations(line)).strip()
-
-
-def expected(runner: str, output: str, names: Sequence[str]) -> tuple[str, ...]:
-    """The ``expect`` texts in [output]: a line for each failing test among [names].
-
-    A whole test file runs for Jest, Vitest and node --test, so a test the
-    commit did not touch can fail too; with [names], only the commit's own
-    tests count.  Without them every failing test does.
-    """
-    lines = runners.failing_tests(runner, output)
-    if names:
-        lines = [line for line in lines if _named(runner, line, names)]
-    return tuple(sorted({expect_text(runner, line) for line in lines} - {""}))
-
-
-# What comes before a test's own name on the line node --test prints for its failure.
-_NODE_MARK = re.compile(r"^(?:not ok \d+ - |✖ )")
-
-
-def _named(runner: str, line: str, names: Sequence[str]) -> bool:
-    """Whether the failing test on [line] is one of [names].
-
-    Jest, Vitest and node --test print the test's own name last, after its
-    suites, and the whole name is compared: a test called ``caps`` is not the
-    test ``caps the payment``.  pytest and go test run only the named tests,
-    so any of their failures is one of them.
-    """
-    text = runners.without_durations(line).strip()
-    if runner == runners.JEST:
-        title = text.removeprefix("● ").rpartition(" \u203a ")[2]
-    elif runner == runners.VITEST:
-        title = text.rpartition(" > ")[2]
-    elif runner == runners.NODE:
-        title = _NODE_MARK.sub("", text)
-    else:
-        return any(name in text for name in names)
-    return title.strip() in names
 
 
 def _try(
     root: pathlib.Path, hunk: Hunk, tests: _Tests, short: str, timeout: float | None
 ) -> Outcome:
     """Undo [hunk], run the commit's tests once, put the file back, and judge the run."""
-    path = root / hunk.file
-    original = path.read_bytes()
-    changed, why = edit.mutated(original, hunk.old, hunk.new, hunk.file)
-    if changed is None:
-        return Outcome(hunk.file, hunk.line, reason=why)
-    started = time.time()
-    with edit.applied(path, original, changed):
-        ran = process.run(tests.cmd, root / tests.cwd, timeout=timeout)
-
-    expect = expected(tests.runner, ran.output, tests.names)
-    mutation = Mutation(
+    undone = Mutation(
         name=f"undo {short} in {hunk.file}, line {hunk.line}",
         file=hunk.file,
         old=hunk.old,
         new=hunk.new,
         cmd=tests.cmd,
-        expect=expect,
         cwd=tests.cwd,
     )
-    verdict = run.judge(mutation, root, ran, started)
-    if verdict.kind != run.CAUGHT:
+    tried = trial.attempt(undone, root, names=tests.names, timeout=timeout)
+    if tried.verdict.kind != run.CAUGHT:
         reason = (
             "undoing it fails none of the commit's tests"
-            if verdict.kind == run.MISSED
-            else str(verdict)
+            if tried.verdict.kind == run.MISSED
+            else tried.verdict.detail
         )
         return Outcome(hunk.file, hunk.line, reason=reason)
     # A run that never reached the tests proves nothing about them.
-    if runners.compile_error(tests.runner, ran.output):
+    if not tried.compiled:
         return Outcome(
             hunk.file, hunk.line, reason="without the fix the code does not compile, so no test ran"
         )
-    if not expect:
+    if not tried.mutation.expect:
         return Outcome(
             hunk.file,
             hunk.line,
-            reason=f"the run failed, but no test the commit changed failed: {ran.summary}",
+            reason=f"the run failed, but no test the commit changed failed: {tried.summary}",
         )
-    return Outcome(hunk.file, hunk.line, mutation=mutation)
+    return Outcome(hunk.file, hunk.line, mutation=tried.mutation)
 
 
 def _hunks(change: Change, current: str | None) -> list[Hunk | Outcome]:
@@ -337,30 +227,20 @@ def _hunks(change: Change, current: str | None) -> list[Hunk | Outcome]:
             elif room_below:
                 below = 1
 
-        def texts(above: int, below: int, span: tuple[int, int, int, int]) -> tuple[str, str]:
+        def texts(above: int, below: int, span: diff.Range = (i1, i2, j1, j2)) -> tuple[str, str]:
             i1, i2, j1, j2 = span
             return (
                 "\n".join(after[j1 - above : j2 + below]),
                 "\n".join(before[i1 - above : i2 + below]),
             )
 
-        span = (i1, i2, j1, j2)
-        old, new = texts(above, below, span)
-        count = current.count(old) if old else 0
-        if count == 0:
+        old, _ = texts(above, below)
+        if not old or old not in current:
             found.append(
                 Outcome(change.path, line, reason="the fixed text is not in the file any more")
             )
             continue
-        most_above = min(room_above, _MOST_CONTEXT)
-        most_below = min(room_below, _MOST_CONTEXT)
-        while count > 1 and (above < most_above or below < most_below):
-            if below >= most_below or (above < most_above and above <= below):
-                above += 1
-            else:
-                below += 1
-            old, new = texts(above, below, span)
-            count = current.count(old)
+        above, below, count = diff.widened(current, texts, (above, below), (room_above, room_below))
         if count != 1:
             reason = (
                 "the code around the fix has changed since the commit"
@@ -369,6 +249,7 @@ def _hunks(change: Change, current: str | None) -> list[Hunk | Outcome]:
             )
             found.append(Outcome(change.path, line, reason=reason))
             continue
+        old, new = texts(above, below)
         # Named by where the change stands now, which is where a reader looks.
         now = current[: current.index(old)].count("\n") + 1 + above
         found.append(Hunk(change.path, now, old, new))
@@ -381,16 +262,16 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
     if prefix is not None:
         runner = runners.kind(list(prefix))
         if runner not in _SELECTABLE:
-            raise CommitError(
+            raise ChangeError(
                 f"from-commit can choose single tests for pytest, go test, Jest, Vitest and "
                 f"node --test, and `{' '.join(prefix)}` runs none of those"
             )
     else:
         found = {_runner_for(root, change.path) for change in present} - {""}
         if not found:
-            raise CommitError("from-commit knows no runner for the commit's test files")
+            raise ChangeError("from-commit knows no runner for the commit's test files")
         if len(found) > 1:
-            raise CommitError(
+            raise ChangeError(
                 "the commit changes tests for more than one runner; "
                 "choose one with --cmd, such as --cmd pytest"
             )
@@ -401,7 +282,7 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
         if change.path.endswith(_LANGUAGE[runner]) and _runnable(change.path, runner)
     ]
     if not files:
-        raise CommitError(f"the commit changes no test file that {runner} runs")
+        raise ChangeError(f"the commit changes no test file that {runner} runs")
     cwd = _cwd(root, files, runner)
 
     selected: list[str] = []
@@ -532,7 +413,7 @@ def _cwd(root: pathlib.Path, files: list[Change], runner: str) -> str:
     marker = "go.mod" if runner == runners.GO else "package.json"
     folders = {_package_folder(root, change.path, marker) for change in files}
     if len(folders) > 1:
-        raise CommitError(
+        raise ChangeError(
             f"the commit's tests are in {len(folders)} different projects "
             f"({', '.join(sorted(folder or '.' for folder in folders))}); "
             "from-commit runs one command"
@@ -547,159 +428,3 @@ def _package_folder(root: pathlib.Path, path: str, marker: str = "package.json")
         if (root / text / marker).is_file():
             return text
     return ""
-
-
-def _kind(path: str) -> str:
-    """Whether [path] is a test file, documentation, a seeitfail spec, or code."""
-    parts = pathlib.PurePosixPath(path).parts
-    name = parts[-1]
-    if _TEST_NAME.match(name) or any(part in _TEST_FOLDERS for part in parts[:-1]):
-        return "test"
-    if name.lower().endswith(_DOCS) or name.split(".")[0].upper() in ("README", "CHANGELOG"):
-        return "docs"
-    if parts[0] == spec.DEFAULT_FOLDER and name.endswith(spec.SPEC_SUFFIXES):
-        return "spec"
-    return "code"
-
-
-def _commit(root: pathlib.Path, commit: str) -> tuple[str, str, str]:
-    """The full and short hash of [commit], and its subject; one parent is required."""
-    sha = _git(root, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}").strip()
-    if not sha:
-        raise CommitError(f"{commit} is not a commit in {root}")
-    parents = _git(root, "rev-list", "--parents", "-n", "1", sha).split()[1:]
-    if len(parents) != 1:
-        what = "has no parent" if not parents else f"is a merge of {len(parents)} commits"
-        raise CommitError(f"commit {sha[:7]} {what}; from-commit reads one change at a time")
-    short = _git(root, "rev-parse", "--short", sha).strip()
-    subject = _git(root, "log", "-1", "--format=%s", sha).strip()
-    return sha, short, subject
-
-
-def _changes(root: pathlib.Path, sha: str) -> list[Change]:
-    """Every file [sha] changed below [root], with its text before and after."""
-    listing = _git(
-        root, "diff-tree", "-r", "-z", "--no-renames", "--relative", "--name-status", f"{sha}^", sha
-    ).split("\0")
-    changes = []
-    for status, path in zip(listing[0::2], listing[1::2], strict=False):
-        if not status:
-            continue
-        before = None if status == "A" else _blob(root, f"{sha}^", path)
-        after = None if status == "D" else _blob(root, sha, path)
-        if (status != "A" and before is None) or (status != "D" and after is None):
-            changes.append(Change(path, None, None, text=False))
-        else:
-            changes.append(Change(path, before, after, ranges=_ranges(root, sha, path)))
-    return changes
-
-
-_HUNK_HEADER = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
-
-
-def _ranges(root: pathlib.Path, sha: str, path: str) -> tuple[tuple[int, int, int, int], ...]:
-    """The ranges of lines [sha] changed in [path], read from git's own diff.
-
-    git's diff, not one worked out here, so that a test added after another
-    that ends the same way is seen as the new test, as git shows it.
-    """
-    diff = _git_bytes(
-        root,
-        "diff",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-renames",
-        "-U0",
-        f"{sha}^",
-        sha,
-        "--",
-        f"./{path}",
-    )
-    ranges = []
-    for match in _HUNK_HEADER.finditer(diff):
-        start, size = int(match[1]), int(match[2] if match[2] is not None else 1)
-        after, length = int(match[3]), int(match[4] if match[4] is not None else 1)
-        # git numbers lines from 1, and gives an empty side the line before it.
-        i1 = start if size == 0 else start - 1
-        j1 = after if length == 0 else after - 1
-        ranges.append((i1, i1 + size, j1, j1 + length))
-    return tuple(ranges)
-
-
-def _blob(root: pathlib.Path, rev: str, path: str) -> str | None:
-    """The text of [path] at [rev], with LF line breaks; None for a file that is not UTF-8."""
-    data = _git_bytes(root, "cat-file", "blob", f"{rev}:./{path}")
-    try:
-        return data.decode("utf-8").replace("\r\n", "\n")
-    except UnicodeDecodeError:
-        return None
-
-
-def _current(root: pathlib.Path, path: str) -> str | None:
-    try:
-        return (root / path).read_bytes().decode("utf-8").replace("\r\n", "\n")
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-def _git(root: pathlib.Path, *args: str) -> str:
-    return _git_bytes(root, *args).decode("utf-8", errors="replace")
-
-
-def _git_bytes(root: pathlib.Path, *args: str) -> bytes:
-    try:
-        done = subprocess.run(
-            ["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True, check=False
-        )
-    except OSError as exc:
-        raise CommitError(f"git did not start: {exc.strerror or exc}") from exc
-    if done.returncode != 0 and args[0] != "rev-parse":
-        problem = done.stderr.decode("utf-8", errors="replace").strip().splitlines()
-        raise CommitError(f"git {args[0]} failed: {problem[-1] if problem else done.returncode}")
-    return done.stdout
-
-
-def _text(about: str, mutations: list[Mutation]) -> str:
-    """[mutations] in the plain-text spec format."""
-    lines = [f"about: {about}", ""]
-    for mutation in mutations:
-        words = mutation.cmd if isinstance(mutation.cmd, tuple) else (mutation.cmd,)
-        lines += [f"=== {mutation.name}", f"file: {mutation.file}"]
-        lines.append(f"cmd: {' '.join(_quoted(word) for word in words)}")
-        lines += [f"expect: {text}" for text in mutation.expect]
-        if mutation.cwd:
-            lines.append(f"cwd: {mutation.cwd}")
-        lines += ["--- old", mutation.old, "--- new", mutation.new, "--- end", ""]
-    return "\n".join(lines)
-
-
-def _quoted(word: str) -> str:
-    if word and not re.search(r"""[\s'"]""", word):
-        return word
-    return "'" + word.replace("'", "'\"'\"'") + "'"
-
-
-def _entry(mutation: Mutation) -> dict:
-    entry: dict[str, object] = {
-        "name": mutation.name,
-        "file": mutation.file,
-        "old": mutation.old,
-        "new": mutation.new,
-        "cmd": list(mutation.cmd) if isinstance(mutation.cmd, tuple) else mutation.cmd,
-        "expect": list(mutation.expect),
-    }
-    if mutation.cwd:
-        entry["cwd"] = mutation.cwd
-    return entry
-
-
-def _reads_back(text: str, suffix: str, mutations: list[Mutation]) -> bool:
-    """Whether [text], read as a spec, holds exactly [mutations]."""
-    with tempfile.TemporaryDirectory(prefix="seeitfail-") as folder:
-        path = pathlib.Path(folder) / f"spec{suffix}"
-        path.write_text(text, encoding="utf-8", newline="")
-        try:
-            loaded = spec.load(path, pathlib.Path(folder))
-        except spec.SpecError:
-            return False
-    return list(loaded.mutations) == mutations

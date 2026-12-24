@@ -9,8 +9,8 @@ import sys
 
 import pytest
 
-from seeitfail import cli, from_commit, runners, spec
-from seeitfail.from_commit import Change, CommitError
+from seeitfail import cli, from_commit, runners, spec, trial
+from seeitfail.diff import Change, ChangeError
 
 PYTEST = (sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider")
 CMD = " ".join(f'"{word}"' for word in PYTEST)
@@ -174,7 +174,7 @@ def test_the_commits_tests_must_pass_with_the_fix(tmp_path):
     failing = "\n\ndef test_capped():\n    assert refund(15, 10) == 15\n"
     root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + failing})
 
-    with pytest.raises(CommitError, match="fails even with the fix in place"):
+    with pytest.raises(ChangeError, match="fails even with the fix in place"):
         build(root)
     assert git(root, "status", "--porcelain") == ""
 
@@ -186,14 +186,14 @@ def test_a_merge_commit_is_refused(tmp_path):
     commit(root, {"other.py": "x = 1\n"}, "other")
     git(root, "merge", "-q", "--no-edit", "--no-ff", "-m", "merge", fixed)
 
-    with pytest.raises(CommitError, match="is a merge of"):
+    with pytest.raises(ChangeError, match="is a merge of"):
         build(root)
 
 
 def test_a_commit_without_a_test_is_refused(tmp_path):
     root = repo(tmp_path, {"refunds.py": FIXED})
 
-    with pytest.raises(CommitError, match="changes no test file, so there is no test"):
+    with pytest.raises(ChangeError, match="changes no test file, so there is no test"):
         build(root)
 
 
@@ -242,7 +242,7 @@ def test_code_a_text_spec_cannot_hold_is_printed_as_json(tmp_path, capsys):
     assert cli.main(["from-commit", "HEAD", "--root", str(root), "--cmd", CMD]) == 0
 
     out = capsys.readouterr().out
-    assert from_commit.needs_json(out)
+    assert trial.needs_json(out)
     path = tmp_path / "printed.json"
     path.write_text(out, encoding="utf-8")
     (mutation,) = spec.load(path, root).mutations
@@ -297,22 +297,20 @@ def test_a_command_that_may_keep_a_build_runs_again_on_the_restored_code(tmp_pat
         encoding="utf-8",
     )
 
-    with pytest.raises(CommitError, match="fails on the restored code"):
+    with pytest.raises(ChangeError, match="fails on the restored code"):
         build(root, (sys.executable, str(tool)))
 
 
 def test_a_runner_it_cannot_point_at_single_tests_is_refused(tmp_path):
     root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
 
-    with pytest.raises(CommitError, match="runs none of those"):
+    with pytest.raises(ChangeError, match="runs none of those"):
         build(root, ("cargo", "test"))
 
 
 def test_expect_leaves_out_what_changes_from_run_to_run():
-    assert from_commit.expect_text(runners.GO, "--- FAIL: TestCapped (0.01s)") == (
-        "--- FAIL: TestCapped"
-    )
-    assert from_commit.expect_text(
+    assert trial.expect_text(runners.GO, "--- FAIL: TestCapped (0.01s)") == ("--- FAIL: TestCapped")
+    assert trial.expect_text(
         runners.PYTEST, "FAILED tests/test_refunds.py::test_capped - assert 15 == 10"
     ) == ("FAILED tests/test_refunds.py::test_capped")
 
@@ -325,10 +323,10 @@ def test_only_the_commits_own_tests_are_expected():
     )
 
     names = ["never gives back more than was paid"]
-    assert from_commit.expected(runners.JEST, output, names) == (
+    assert trial.expected(runners.JEST, output, names) == (
         "● refund \u203a never gives back more than was paid",
     )
-    assert len(from_commit.expected(runners.JEST, output, [])) == 2
+    assert len(trial.expected(runners.JEST, output, [])) == 2
 
 
 def _change(path: str, before: str | None, after: str, lines: tuple[int, int]) -> Change:
@@ -383,11 +381,11 @@ def test_a_failing_test_is_the_commits_only_by_its_whole_name():
     )
     node = "not ok 1 - caps\nnot ok 2 - caps the payment\n✖ caps (1.234ms)\n"
 
-    assert from_commit.expected(runners.JEST, jest, ["caps"]) == ("● refund \u203a caps",)
-    assert from_commit.expected(runners.VITEST, vitest, ["caps"]) == (
+    assert trial.expected(runners.JEST, jest, ["caps"]) == ("● refund \u203a caps",)
+    assert trial.expected(runners.VITEST, vitest, ["caps"]) == (
         "FAIL src/refunds.test.js > refund > caps",
     )
-    assert from_commit.expected(runners.NODE, node, ["caps"]) == (
+    assert trial.expected(runners.NODE, node, ["caps"]) == (
         "not ok 1 - caps",
         "✖ caps",
     )
@@ -397,14 +395,14 @@ def test_a_commit_that_changes_no_code_is_refused(tmp_path):
     whole = "\n\ndef test_whole():\n    assert refund(5, 5) == 5\n"
     root = repo(tmp_path, {"tests/test_refunds.py": TEST + whole})
 
-    with pytest.raises(CommitError, match="changes no code"):
+    with pytest.raises(ChangeError, match="changes no code"):
         build(root)
 
 
 def test_a_name_that_is_no_commit_is_refused(tmp_path):
     root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
 
-    with pytest.raises(CommitError, match="is not a commit"):
+    with pytest.raises(ChangeError, match="is not a commit"):
         from_commit.build(root, "no-such-commit", prefix=PYTEST)
 
 
@@ -414,7 +412,7 @@ def test_the_first_commit_is_refused(tmp_path):
     git(root, "init", "-q")
     commit(root, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED}, "refunds")
 
-    with pytest.raises(CommitError, match="has no parent"):
+    with pytest.raises(ChangeError, match="has no parent"):
         build(root)
 
 
@@ -428,7 +426,7 @@ def test_tests_for_two_runners_need_cmd_to_choose(tmp_path):
         },
     )
 
-    with pytest.raises(CommitError, match="more than one runner"):
+    with pytest.raises(ChangeError, match="more than one runner"):
         from_commit.build(root, "HEAD", prefix=None)
 
 
@@ -440,21 +438,21 @@ def test_tests_in_two_projects_are_refused(tmp_path):
         (tmp_path / folder / "package.json").write_text(jest, encoding="utf-8")
         changes.append(_change(f"{folder}/refunds.test.js", None, 'test("caps");\n', (0, 1)))
 
-    with pytest.raises(CommitError, match="2 different projects"):
+    with pytest.raises(ChangeError, match="2 different projects"):
         from_commit._tests(tmp_path, changes, None)
 
 
 def test_test_files_no_runner_runs_are_refused(tmp_path):
     change = _change("tests/RefundsTest.java", None, "class RefundsTest {}\n", (0, 1))
 
-    with pytest.raises(CommitError, match="knows no runner"):
+    with pytest.raises(ChangeError, match="knows no runner"):
         from_commit._tests(tmp_path, [change], None)
 
 
 def test_test_files_that_hold_no_tests_are_refused(tmp_path):
     change = _change("tests/conftest.py", None, "import refunds\n", (0, 1))
 
-    with pytest.raises(CommitError, match="no test file that pytest runs"):
+    with pytest.raises(ChangeError, match="no test file that pytest runs"):
         from_commit._tests(tmp_path, [change], None)
 
 

@@ -25,7 +25,9 @@ from seeitfail import (
     rewrite,
     run,
     spec,
+    trial,
 )
+from seeitfail.diff import ChangeError
 from seeitfail.edit import RestoreError
 from seeitfail.spec import Spec, SpecError
 
@@ -46,7 +48,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return args.handler(args)
-    except (SpecError, UsageError, RestoreError, from_commit.CommitError) as exc:
+    except (SpecError, UsageError, RestoreError, ChangeError) as exc:
         _error(str(exc))
         return 2
     except KeyboardInterrupt:
@@ -394,10 +396,10 @@ def _from_commit(args: argparse.Namespace) -> int:
     written = result.mutations
     if written:
         as_json = args.out is not None and args.out.suffix.lower() == ".json"
-        text = from_commit.render(result, as_json=as_json)
+        text = trial.render(result.about, written, as_json=as_json)
         if args.out is None:
             sys.stdout.write(text)
-        elif args.out.suffix.lower() != ".json" and from_commit.needs_json(text):
+        elif args.out.suffix.lower() != ".json" and trial.needs_json(text):
             raise UsageError(
                 "the spec holds a line that a text spec cannot, such as --- end; "
                 "write it with --out to a .json file"

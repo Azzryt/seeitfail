@@ -1,0 +1,170 @@
+"""Trying a break that is in no spec yet, and writing the ones a test caught as a spec.
+
+``from-commit`` and ``suggest`` find their breaks themselves.  Each is run
+once, just as ``seeitfail run`` runs a mutation, and the lines its failing
+tests printed become its ``expect`` texts, so the spec written from it asks
+for the very failure its run showed.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import pathlib
+import re
+import tempfile
+from collections.abc import Sequence
+
+from seeitfail import run, runners, spec
+from seeitfail.spec import Mutation
+
+
+@dataclasses.dataclass(frozen=True)
+class Trial:
+    """A mutation that ran once: its ``expect`` texts are the failures that run printed."""
+
+    mutation: Mutation
+    verdict: run.Verdict
+    summary: str = ""
+    """The last line the run printed."""
+    compiled: bool = True
+    """False when the run says that the code did not compile, so that no test ran."""
+
+
+def attempt(
+    mutation: Mutation,
+    root: pathlib.Path,
+    *,
+    names: Sequence[str] = (),
+    timeout: float | None = None,
+) -> Trial:
+    """Run [mutation] once against its break, put the file back, and judge the run.
+
+    With [names], only those tests' failures become ``expect`` texts.
+    """
+    ran = run.against(mutation, root, timeout=timeout)
+    if isinstance(ran, str):
+        return Trial(mutation, run.Verdict(run.SKIP, mutation.name, ran))
+    outcome, started = ran
+    runner = runners.kind(mutation.cmd)
+    mutation = dataclasses.replace(mutation, expect=expected(runner, outcome.output, names))
+    return Trial(
+        mutation,
+        run.judge(mutation, root, outcome, started),
+        outcome.summary,
+        compiled=not runners.compile_error(runner, outcome.output),
+    )
+
+
+def expect_text(runner: str, line: str) -> str:
+    """A failing test's line, without what can change from run to run.
+
+    pytest's message after `` - `` and every runner's test durations are left
+    out, so the text matches the next run of the same failure.
+    """
+    if runner == runners.PYTEST:
+        line = line.split(" - ", 1)[0]
+    return re.sub(r"\s+", " ", runners.without_durations(line)).strip()
+
+
+def expected(runner: str, output: str, names: Sequence[str]) -> tuple[str, ...]:
+    """The ``expect`` texts in [output]: a line for each failing test among [names].
+
+    A whole test file runs for Jest, Vitest and node --test, so a test the
+    commit did not touch can fail too; with [names], only the commit's own
+    tests count.  Without them every failing test does.
+    """
+    lines = runners.failing_tests(runner, output)
+    if names:
+        lines = [line for line in lines if _named(runner, line, names)]
+    return tuple(sorted({expect_text(runner, line) for line in lines} - {""}))
+
+
+# What comes before a test's own name on the line node --test prints for its failure.
+_NODE_MARK = re.compile(r"^(?:not ok \d+ - |✖ )")
+
+
+def _named(runner: str, line: str, names: Sequence[str]) -> bool:
+    """Whether the failing test on [line] is one of [names].
+
+    Jest, Vitest and node --test print the test's own name last, after its
+    suites, and the whole name is compared: a test called ``caps`` is not the
+    test ``caps the payment``.  pytest and go test run only the named tests,
+    so any of their failures is one of them.
+    """
+    text = runners.without_durations(line).strip()
+    if runner == runners.JEST:
+        title = text.removeprefix("● ").rpartition(" \u203a ")[2]
+    elif runner == runners.VITEST:
+        title = text.rpartition(" > ")[2]
+    elif runner == runners.NODE:
+        title = _NODE_MARK.sub("", text)
+    else:
+        return any(name in text for name in names)
+    return title.strip() in names
+
+
+def render(about: str, mutations: Sequence[Mutation], *, as_json: bool = False) -> str:
+    """The spec for [mutations] as text, or as JSON when asked or when text cannot hold it.
+
+    A text spec is read back before it is used: code holding a line such as
+    ``--- end`` would end its block early and come back changed, so that spec
+    is written as JSON instead.
+    """
+    if not as_json:
+        text = _text(about, mutations)
+        if _reads_back(text, ".txt", mutations):
+            return text
+    data = {"about": about, "mutations": [_entry(m) for m in mutations]}
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def needs_json(text: str) -> bool:
+    """Whether [text], from ``render``, is a JSON spec."""
+    return text.startswith("{")
+
+
+def _text(about: str, mutations: Sequence[Mutation]) -> str:
+    """[mutations] in the plain-text spec format."""
+    lines = [f"about: {about}", ""]
+    for mutation in mutations:
+        words = mutation.cmd if isinstance(mutation.cmd, tuple) else (mutation.cmd,)
+        lines += [f"=== {mutation.name}", f"file: {mutation.file}"]
+        lines.append(f"cmd: {' '.join(_quoted(word) for word in words)}")
+        lines += [f"expect: {text}" for text in mutation.expect]
+        if mutation.cwd:
+            lines.append(f"cwd: {mutation.cwd}")
+        lines += ["--- old", mutation.old, "--- new", mutation.new, "--- end", ""]
+    return "\n".join(lines)
+
+
+def _quoted(word: str) -> str:
+    if word and not re.search(r"""[\s'"]""", word):
+        return word
+    return "'" + word.replace("'", "'\"'\"'") + "'"
+
+
+def _entry(mutation: Mutation) -> dict:
+    entry: dict[str, object] = {
+        "name": mutation.name,
+        "file": mutation.file,
+        "old": mutation.old,
+        "new": mutation.new,
+        "cmd": list(mutation.cmd) if isinstance(mutation.cmd, tuple) else mutation.cmd,
+        "expect": list(mutation.expect),
+    }
+    if mutation.cwd:
+        entry["cwd"] = mutation.cwd
+    return entry
+
+
+def _reads_back(text: str, suffix: str, mutations: Sequence[Mutation]) -> bool:
+    """Whether [text], read as a spec, holds exactly [mutations]."""
+    with tempfile.TemporaryDirectory(prefix="seeitfail-") as folder:
+        path = pathlib.Path(folder) / f"spec{suffix}"
+        path.write_text(text, encoding="utf-8", newline="")
+        try:
+            loaded = spec.load(path, pathlib.Path(folder))
+        except spec.SpecError:
+            return False
+    return list(loaded.mutations) == list(mutations)
