@@ -71,7 +71,8 @@ exits with status 1:
 - **Undoing it alone leaves the code without a name.** The hunk holds an
   import or a helper that the rest of the fix uses, so the tests failed as
   soon as they reached it, whatever the fix does. The hunk that uses the
-  name is the one to guard.
+  name is the one to guard. If each needs the other, write one mutation by
+  hand that undoes them together.
 - **The run failed, only in tests the commit did not change.** Those tests
   guard the hunk, and the reason names the first of them. Write that
   mutation by hand if you want to keep it.
