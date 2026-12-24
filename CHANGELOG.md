@@ -33,6 +33,10 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
 - A test file that stops before its tests run, on a syntax error for instance,
   is reported as a compile error, not a failing test, for node --test, flutter
   test and dart test too.
+- Ctrl+C pressed several times in a row no longer leaves a file broken. The
+  first stops the run; the others wait until the file is back.
+- A `conftest.py` that does not load is reported as a compile error for pytest.
+- `seeitfail run` reports a file it cannot write as SKIP and goes on.
 
 ## 2026.12.6 (2026-12-21)
 

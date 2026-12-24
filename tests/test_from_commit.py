@@ -107,8 +107,8 @@ def test_a_hunk_no_test_notices_is_reported_not_written(tmp_path, capsys):
 
 
 def test_a_run_where_no_test_of_the_commit_fails_is_not_written(tmp_path):
-    # Without the fix the module ends the run as it is imported, before any test.
-    broken = "import pytest\n\npytest.exit('no refunds today', 3)\n\n" + CODE
+    # Without the fix the module ends the run as it is loaded, before any test.
+    broken = "import os\n\nos._exit(3)\n\n" + CODE
     root = repo(
         tmp_path,
         {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED},
