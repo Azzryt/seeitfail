@@ -19,6 +19,7 @@ import re
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
 
+from seeitfail import process
 from seeitfail.spec import Mutation, split_command
 
 FLUTTER = "flutter test"
@@ -66,7 +67,8 @@ _NODE_NO_TEST = re.compile(
 _FAILURE_LINE: dict[str, Callable[[str], bool]] = {
     FLUTTER: lambda line: "[E]" in line and not _DART_LOADING.search(line),
     DART: lambda line: "[E]" in line and not _DART_LOADING.search(line),
-    PYTEST: lambda line: line.startswith(("FAILED ", "ERROR ")),
+    # A subtest's line begins SUBFAILED, or SUBFAIL, with what sets it apart after it.
+    PYTEST: lambda line: re.match(r"(?:FAILED|ERROR|SUBFAIL(?:ED)?\b.*?) \S", line) is not None,
     UNITTEST: lambda line: (
         line.startswith(("FAIL: ", "ERROR: ")) and "(unittest.loader._FailedTest" not in line
     ),
@@ -97,8 +99,11 @@ _COMPILE_ERROR = {
     PYTEST: re.compile(r"ERROR collecting |^ImportError while loading conftest", re.M),
     UNITTEST: re.compile(r"^ImportError: Failed to import test module:", re.MULTILINE),
     JEST: re.compile(r"Test suite failed to run"),
+    # Under the name of a file, that is: a failing test can print a SyntaxError of its own.
     VITEST: re.compile(
-        r"Transform failed with|Failed to parse source|\bSyntaxError:|Parse failure"
+        r"^\s*FAIL\s[^\n]*\[ [^\n]* \]\s*\n[^\n]*"
+        r"(?:Transform failed with|Failed to parse source|\bSyntaxError:|Parse failure)",
+        re.M,
     ),
     CARGO: re.compile(r"error: could not compile"),
     RSPEC: re.compile(r"An error occurred while loading"),
@@ -260,6 +265,39 @@ def compile_error(runner: str, output: str) -> bool:
 def any_compile_error(output: str) -> bool:
     """Whether [output] holds any known runner's compile error, for a command not recognised."""
     return any(pattern.search(output) for pattern in _COMPILE_ERROR.values())
+
+
+# The first thing a run that ended before its tests has to say, for most programs.
+# node --test puts a "#" before what a test file printed, and says "test failed" of the file.
+_ERROR_LINE = re.compile(
+    r"^\s*(?:E\s+|# )?((?!error: 'test failed')"
+    r"(?:[\w.]*(?:Error|Exception)|error|fatal|panic)\b.*\S)",
+    re.M,
+)
+_MOST_SAID = 160
+
+
+def why(cmd: str | Sequence[str], outcome: process.Outcome) -> str:
+    """What a failed run says about itself, on one line.
+
+    The tests that failed; without one, its first error; or else its last
+    line, which for Jest, Vitest and node --test says nothing of a failure.
+    """
+    if outcome.problem:
+        return outcome.problem
+    lines = failing_tests(kind(cmd), outcome.output)
+    if lines:
+        return named(lines)
+    error = None if outcome.signal else _ERROR_LINE.search(outcome.output)
+    return error[1][:_MOST_SAID] if error else outcome.summary
+
+
+def named(lines: Sequence[str]) -> str:
+    """The first failing test on [lines], from ``failing_tests``, and how many more there are."""
+    marks = re.compile(r"^(?:(?:not ok|✖) (?:\d+ - )?|● |FAIL\s+)")
+    tests = list(dict.fromkeys(marks.sub("", without_durations(line)).strip() for line in lines))
+    more = f" and {len(tests) - 1} more" if len(tests) > 1 else ""
+    return tests[0][:_MOST_SAID] + more
 
 
 def missing_expectations(expect: Sequence[str], output: str) -> list[str]:
@@ -1257,7 +1295,8 @@ def _read_js_test_names(
 _GO_TEST = re.compile(r"^func (Test\w*)\(", re.M)
 
 _PYTEST_ID = re.compile(
-    r"^(?:FAILED|ERROR) (?P<file>(?:[A-Za-z]:)?[^:]*?\.py)(?=::|\s|$)(?P<rest>(?:::[^\s\[]+)*)"
+    r"^(?:FAILED|ERROR|SUBFAIL(?:ED)?\b.*?) "
+    r"(?P<file>(?:[A-Za-z]:)?[^:]*?\.py)(?=::|\s|$)(?P<rest>(?:::[^\s\[]+)*)"
 )
 _PYTEST_DEFINITION = (
     r"^[ \t]*(?:(?:async[ \t]+)?def[ \t]+{name}\b"

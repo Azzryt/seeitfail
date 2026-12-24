@@ -454,10 +454,10 @@ def _from_commit(args: argparse.Namespace) -> int:
     written = result.mutations
     if written and args.out is None:
         sys.stdout.write(trial.render(result.about, written))
-    elif written:
-        _write_spec(args.out, result.about, written)
+    where = ""
+    if written and args.out is not None:
+        where = f", in {_shown(_write_spec(args.out, result.about, written))}"
     total = len(result.outcomes)
-    where = f", in {_shown(args.out)}" if args.out is not None and written else ""
     say(
         f"{len(written)} of {_count(total, 'code hunk')} guarded{where}"
         + ("; review the spec before you keep it" if written else "")
@@ -486,17 +486,22 @@ def _command(text: str) -> list[str]:
     return words
 
 
-def _write_spec(out: pathlib.Path, about: str, mutations: Sequence[Mutation]) -> None:
+def _write_spec(out: pathlib.Path, about: str, mutations: Sequence[Mutation]) -> pathlib.Path:
+    """Write [mutations] to [out], or beside it as .json when text cannot hold them: where to.
+
+    The runs behind them are done by now, so nothing here may lose them.
+    """
     as_json = out.suffix.lower() == ".json"
     text = trial.render(about, mutations, as_json=as_json)
     if trial.needs_json(text) and not as_json:
-        raise UsageError(
-            "the spec holds a line that a text spec cannot, such as --- end; "
-            "write it with --out to a .json file"
-        )
+        beside, number = out.with_suffix(".json"), 2
+        while beside.exists():
+            beside, number = out.with_name(f"{out.stem}-{number}.json"), number + 1
+        out = beside
     # The first spec of a project makes its folder.
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8", newline="\n")
+    return out
 
 
 def _suggest(args: argparse.Namespace) -> int:
@@ -536,7 +541,7 @@ def _suggest(args: argparse.Namespace) -> int:
         if clean.code != 0:
             raise ChangeError(
                 f"{shown} fails on the untouched code, so its failures would say nothing "
-                f"about an edit: {clean.summary}"
+                f"about an edit: {runners.why(cmd, clean)}"
             )
         most = min(len(edits), args.limit)
         # A clean run may have found everything built already.
@@ -593,7 +598,8 @@ def _unrestored(cmd: tuple[str, ...], cwd: pathlib.Path, shown: str) -> str:
     again = process.run(cmd, cwd)
     if again.code == 0:
         return ""
-    return str(run.Verdict(run.UNRESTORED, shown, f"fails on the restored code: {again.summary}"))
+    said = f"fails on the restored code: {runners.why(cmd, again)}"
+    return str(run.Verdict(run.UNRESTORED, shown, said))
 
 
 def _keep(out: pathlib.Path, change: str, found: list[suggest.Tried]) -> None:
@@ -602,7 +608,8 @@ def _keep(out: pathlib.Path, change: str, found: list[suggest.Tried]) -> None:
     if not kept:
         print(f"nothing written to {_shown(out)}: no edit was caught by a test with a name")
         return
-    _write_spec(out, f"Found by seeitfail suggest in {change}: a test caught each of these.", kept)
+    about = f"Found by seeitfail suggest in {change}: a test caught each of these."
+    out = _write_spec(out, about, kept)
     print(
         f"{_count(len(kept), 'caught edit')} written to {_shown(out)}; "
         "review the spec before you keep it"

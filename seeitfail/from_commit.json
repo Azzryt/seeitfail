@@ -236,10 +236,98 @@
     {
       "name": "a test whose name holds the commit's test is expected",
       "file": "src/seeitfail/trial.py",
-      "old": "    return title.strip() in names",
-      "new": "    return any(name in title for name in names)",
+      "old": "        return title in {name.strip() for name in names}",
+      "new": "        return any(name in title for name in names)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_failing_test_is_the_commits_only_by_its_whole_name"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_failing_test_is_the_commits_only_by_its_whole_name"]
+    },
+    {
+      "name": "a test file gone since is run",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "    there = [change for change in tests if (root / change.path).is_file()]",
+      "new": "    there = tests",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_test_file_gone_since_is_left_out_and_said"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_test_file_gone_since_is_left_out_and_said"]
+    },
+    {
+      "name": "test files that are all gone are run",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "    if not there:",
+      "new": "    if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_test_files_gone_since_are_named"],
+      "expect": ["FAILED tests/test_from_commit.py::test_test_files_gone_since_are_named"]
+    },
+    {
+      "name": "a test renamed since is run",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "    return [name for name in names if name in declared]",
+      "new": "    return names",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_test_renamed_since_is_left_out_and_said"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_test_renamed_since_is_left_out_and_said"]
+    },
+    {
+      "name": "tests that are all renamed since become the whole file",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "        if found and not left:",
+      "new": "        if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_tests_that_are_all_renamed_since_are_refused"],
+      "expect": ["FAILED tests/test_from_commit.py::test_tests_that_are_all_renamed_since_are_refused"]
+    },
+    {
+      "name": "a Go test moved within its package is gone",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "        paths = [(folder / path.name).as_posix() for path in beside]",
+      "new": "        paths = [change.path]",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_go_test_moved_within_its_package_is_still_there"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_go_test_moved_within_its_package_is_still_there"]
+    },
+    {
+      "name": "an undone hunk that hangs has five minutes",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "    if chosen.runner != runners.GO:\n        timeout",
+      "new": "    if False:\n        timeout",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_an_undone_hunk_that_hangs_is_stopped_soon"],
+      "expect": ["FAILED tests/test_from_commit.py::test_an_undone_hunk_that_hangs_is_stopped_soon"]
+    },
+    {
+      "name": "a Go command that runs no test is trusted",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "    if chosen.runner == runners.GO and not _GO_RAN.search(clean.output):",
+      "new": "    if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_go_command_that_runs_no_test_is_refused"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_go_command_that_runs_no_test_is_refused"]
+    },
+    {
+      "name": "the same text is undone twice",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "            if isinstance(item, Hunk) and item in undone:",
+      "new": "            if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_two_places_fixed_alike_that_are_one_now_are_undone_once"],
+      "expect": ["FAILED tests/test_from_commit.py::test_two_places_fixed_alike_that_are_one_now_are_undone_once"]
+    },
+    {
+      "name": "the failures of other tests are not named as such",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "        said = others if tried.verdict.failures else",
+      "new": "        said = others if False else",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_failure_in_another_test_is_named"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_failure_in_another_test_is_named"]
+    },
+    {
+      "name": "a table beside the tests counts for no test",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "        any_of_them = not left or \"\" in left",
+      "new": "        any_of_them = \"\" in left",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_table_beside_the_tests_makes_any_failure_in_the_file_count"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_table_beside_the_tests_makes_any_failure_in_the_file_count"]
+    },
+    {
+      "name": "a node test file with a name of its own is not run",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "    return runner == runners.NODE and bool(touched.tests(path, change.after or \"\", runner))",
+      "new": "    return False",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_node_test_file_may_have_any_name_when_it_declares_a_test"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_node_test_file_may_have_any_name_when_it_declares_a_test"]
     }
   ]
 }

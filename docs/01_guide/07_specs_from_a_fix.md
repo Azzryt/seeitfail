@@ -39,8 +39,10 @@ expect: FAILED tests/test_refunds.py::test_refund_capped_at_payment
    as tests, such as `test_refunds.py`, `refunds_test.go` or
    `refunds.test.js`, and every file in a folder named `test`, `tests`,
    `__tests__`, `spec`, `specs` or `testdata`. So are docs (`.md`, `.rst`,
-   `.adoc`, the README and the changelog) and the specs in your `seeitfail`
-   folder. Everything else is code.
+   `.adoc`, the README and the changelog), the specs in your `seeitfail`
+   folder, and the files that set the project up, such as `pyproject.toml`,
+   `package.json`, `jest.config.js` and what `.github` holds. Everything
+   else is code.
 2. It runs the tests the commit added or changed, once, with the fix in
    place. They must pass: a test that already fails would make every
    undone hunk look caught.
@@ -63,10 +65,18 @@ exits with status 1:
 - **Undoing it fails none of the commit's tests.** A comment, a rename or a
   log message often changes alongside a fix. If the hunk is part of the fix,
   the test does not reach it: treat it like a MISSED verdict.
-- **Without the fix the code does not compile.** A run in which no test ran
-  proves nothing about the test.
-- **The run failed, but no test the commit changed failed.** Something else
-  broke, such as an import, before the tests ran.
+- **With this hunk alone undone the code does not compile.** A run in which
+  no test ran proves nothing about the test. When the hunks of a fix need
+  each other, write one mutation by hand that undoes them together.
+- **The run failed, only in tests the commit did not change.** Those tests
+  guard the hunk, and the reason names the first of them. Write that
+  mutation by hand if you want to keep it.
+- **The run failed, but named no failing test.** Something else broke, such
+  as an import, before the tests ran.
+- **Still running after 60 seconds.** Undone, the hunk makes the code loop
+  for ever, and a run that hangs has not failed. The limit is five times as
+  long as the run with the fix when that is more, and at least five minutes
+  for Go, which compiles the code again for each hunk.
 - **The fixed text is not in the file any more.** The code has changed since
   the commit. `from-commit` reads the commit's change, and breaks the code
   as it is now in your working copy.
@@ -85,7 +95,10 @@ The runner is chosen from the commit's test files:
 
 For Jest, Vitest and node --test the whole test file runs, and only the
 failures of the tests the commit changed, each matched by its whole name,
-become `expect` lines.
+become `expect` lines. Some changes belong to no test with a name: a table
+the tests read, a helper beside them, or a test whose title is worked out as
+it runs, such as one from `test.each`. When a file holds such a change, any
+failure in the commit's test files counts.
 
 To start the runner your own way, give `--cmd`. The tests are added after
 it:
@@ -105,6 +118,10 @@ the restored code, and must pass again.
 - A merge commit, or the first commit of a repository: it reads one change
   at a time, against its one parent.
 - A commit that changes no test file, or no code.
+- A commit whose tests are not there any more: renamed or moved since, or in
+  a file that is gone. When only some of them are, the others run, and those
+  left out are listed.
+- Tests that none of those five runners runs, such as Rust's or Dart's.
 - Tests from more than one runner in one commit, unless `--cmd` chooses one.
 - An `--out` file that already exists.
 
@@ -119,4 +136,5 @@ seeitfail run seeitfail/refunds-cap.txt
 ```
 
 A spec holding a line that a text spec cannot, such as `--- end`, is
-printed as JSON; write it with `--out` to a `.json` file.
+printed as JSON. With `--out` it goes to a `.json` file of the same name
+beside the one you asked for, and the last line says which.

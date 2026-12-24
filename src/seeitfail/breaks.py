@@ -273,6 +273,11 @@ def reads(path: str) -> bool:
     return pathlib.PurePosixPath(path).suffix.lower() in _LANGUAGES
 
 
+def blanked(path: str, text: str) -> str:
+    """[text], from the file at [path], with only its code left, each character where it was."""
+    return _code(text, _LANGUAGES[pathlib.PurePosixPath(path).suffix.lower()])
+
+
 def generated(path: str, text: str) -> bool:
     """Whether a program wrote the file at [path], as its name or its first lines say."""
     head = "\n".join(text.split("\n", 20)[:20])

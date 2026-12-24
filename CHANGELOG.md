@@ -37,6 +37,12 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
   first stops the run; the others wait until the file is back.
 - A `conftest.py` that does not load is reported as a compile error for pytest.
 - `seeitfail run` reports a file it cannot write as SKIP and goes on.
+- A pytest subtest that fails, a `SUBFAILED` line, counts as a failing test.
+- For Vitest, a failing test that prints a `SyntaxError` of its own is no
+  longer reported as a compile error.
+- When a command fails without the mutation, the reason names the tests that
+  failed or the first error, not the last line of the output, and says when
+  the command was killed.
 
 ## 2026.12.6 (2026-12-21)
 

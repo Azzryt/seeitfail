@@ -51,6 +51,22 @@
         "FAILED tests/test_check.py::test_check_finds_a_jest_mutation_with_a_renamed_test",
         "FAILED tests/test_check.py::test_check_finds_a_vitest_mutation_with_a_renamed_test"
       ]
+    },
+    {
+      "name": "a JSON spec beside --out replaces a file",
+      "file": "src/seeitfail/cli.py",
+      "old": "        while beside.exists():",
+      "new": "        while False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_spec_that_text_cannot_hold_is_written_as_json_beside_it"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_spec_that_text_cannot_hold_is_written_as_json_beside_it"]
+    },
+    {
+      "name": "a spec that text cannot hold is written as text's name",
+      "file": "src/seeitfail/cli.py",
+      "old": "        out = beside\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_spec_that_text_cannot_hold_is_written_as_json_beside_it"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_spec_that_text_cannot_hold_is_written_as_json_beside_it"]
     }
   ]
 }

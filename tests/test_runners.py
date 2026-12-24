@@ -7,7 +7,9 @@ import time
 
 import pytest
 
-from seeitfail import runners
+from seeitfail import process, runners
+
+from support import mutation
 
 
 @pytest.mark.parametrize(
@@ -112,6 +114,85 @@ def test_the_lines_that_report_a_failing_test():
     assert len(runners.failing_tests("", output)) == 4
 
 
+def test_a_failing_subtest_of_pytest_is_a_failing_test(tmp_path):
+    lines = [
+        "SUBFAILED(rolled=False) tests/test_x.py::TestX::test_seek - assert 7 == 3",
+        "SUBFAILED[two words] (i=1) tests/test_x.py::TestX::test_seek - assert 7 == 3",
+        "SUBFAIL tests/test_x.py::TestX::test_seek - assert 7 == 3",
+    ]
+    output = "\n".join([*lines, "SUBFAILURES are listed above", "2 failed in 0.1s"])
+
+    assert runners.failing_tests(runners.PYTEST, output) == lines
+
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_x.py").write_text("class TestX:\n    def test_read(self): ...\n")
+    stale = mutation(cmd=("pytest",), expect=(lines[0].partition(" - ")[0],))
+    assert runners.pytest_stale_names(stale, tmp_path) == [
+        'no test or class is named "test_seek" in tests/test_x.py'
+    ]
+
+
+def _ended(output: str, problem: str = "") -> process.Outcome:
+    return process.Outcome(None if problem else 1, output, 0.1, problem)
+
+
+@pytest.mark.parametrize(
+    ("cmd", "output", "said"),
+    [
+        (
+            "npx jest a.test.js",
+            "  ● refund \u203a caps\n\n  ● refund \u203a part\n\n  ● refund \u203a caps\n\n"
+            "Ran all test suites matching /a.test.js/i.\n",
+            "refund \u203a caps and 1 more",
+        ),
+        (
+            "node --test a.test.js",
+            "not ok 1 - caps\n# tests 1\n# duration_ms 224.569157\n",
+            "caps",
+        ),
+        (
+            "npx vitest run a.test.ts",
+            " FAIL  a.test.ts > refund > caps\nError: no\n⎯⎯⎯[1/1]⎯\n",
+            "a.test.ts > refund > caps",
+        ),
+        (
+            "npx vitest run a.test.ts",
+            " FAIL  a.test.ts [ a.test.ts ]\nReferenceError: x is not defined\n⎯⎯⎯[1/1]⎯\n",
+            "ReferenceError: x is not defined",
+        ),
+        (
+            "node --test a.test.js",
+            "TAP version 13\n# error: unknown option\nnot ok 1 - a.test.js\n  ---\n"
+            "  error: 'test failed'\n  ...\n# duration_ms 141.607616\n",
+            "error: unknown option",
+        ),
+        ("make test", "building\nmake: *** [test] Error 2\n", "make: *** [test] Error 2"),
+    ],
+    ids=[
+        "jest",
+        "node",
+        "vitest",
+        "an-error-before-the-tests",
+        "a-node-file-that-stopped",
+        "neither",
+    ],
+)
+def test_a_failed_run_says_which_tests_failed_or_its_error(cmd, output, said):
+    assert runners.why(cmd, _ended(output)) == said
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows ends a program without a signal")
+def test_a_run_that_was_killed_says_so():
+    killed = process.Outcome(-9, "Error: seen before\n", 0.1)
+
+    assert runners.why("dart test", killed) == "killed by SIGKILL, as when memory runs out"
+    assert runners.why("dart test", process.Outcome(-6, "", 0.1)) == "killed by SIGABRT"
+
+
+def test_a_run_that_was_stopped_says_so():
+    assert runners.why("pytest", _ended("FAILED a.py::b", "still running")) == "still running"
+
+
 def test_junit_reports_are_read_whatever_the_order_of_their_attributes(tmp_path):
     since = time.time() - 1
     (tmp_path / "a").mkdir()
@@ -158,6 +239,17 @@ def test_junit_reports_written_before_the_run_are_not_read(tmp_path):
             True,
         ),
         (runners.VITEST, " FAIL  refunds.spec.mjs > refund > needs approval", False),
+        (
+            runners.VITEST,
+            " FAIL  |web| a.test.ts [ a.test.ts ]\nError: Transform failed with 1 error:",
+            True,
+        ),
+        (
+            # The code a test checks may be a parser, which failed to read its input.
+            runners.VITEST,
+            " FAIL  parse.test.ts > parse > reads an import\nSyntaxError: Unexpected token",
+            False,
+        ),
         (
             runners.CARGO,
             "error[E0277]: cannot add `&str` to `u32`\n"
@@ -236,6 +328,8 @@ def test_junit_reports_written_before_the_run_are_not_read(tmp_path):
         "jest-test-failed",
         "vitest-syntax-error",
         "vitest-test-failed",
+        "vitest-transform-error",
+        "vitest-test-printed-a-syntax-error",
         "cargo-compile-error",
         "cargo-test-failed",
         "rspec-load-error",

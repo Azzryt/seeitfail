@@ -64,6 +64,14 @@
       "new": "",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_diff.py::test_a_path_is_a_name_and_no_pattern"],
       "expect": ["FAILED tests/test_diff.py::test_a_path_is_a_name_and_no_pattern"]
+    },
+    {
+      "name": "what sets a project up is undone as code",
+      "file": "src/seeitfail/diff.py",
+      "old": "        return \"setup\"",
+      "new": "        return \"code\"",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_what_sets_the_project_up_is_not_undone"],
+      "expect": ["FAILED tests/test_from_commit.py::test_what_sets_the_project_up_is_not_undone"]
     }
   ]
 }

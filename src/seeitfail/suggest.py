@@ -113,8 +113,11 @@ def plan(root: pathlib.Path, commit: str | None = None, since: str | None = None
             skipped.append(f"{change.path}: {why}")
             continue
         lines = diff.written(change)
-        if sha is not None:
+        if sha is not None and lines:
             lines = diff.still_there(root, sha, change.path, lines)
+            if not lines:
+                skipped.append(f"{change.path}: every line it wrote there has changed since")
+                continue
         # A file that does not parse as it is may be in a newer Python than this one.
         parsed = breaks.parses(change.path, text)
         for item in breaks.find(change.path, text, lines):

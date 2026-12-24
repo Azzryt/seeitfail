@@ -26,7 +26,7 @@ class Trial:
     mutation: Mutation
     verdict: run.Verdict
     summary: str = ""
-    """The last line the run printed."""
+    """What the run said of itself: the tests that failed, or its error."""
     compiled: bool = True
     """False when the run says that the code did not compile, so that no test ran."""
     seconds: float = 0.0
@@ -57,7 +57,7 @@ def attempt(
     return Trial(
         dataclasses.replace(mutation, expect=expect),
         verdict,
-        outcome.summary,
+        runners.why(mutation.cmd, outcome),
         compiled=not (
             runners.compile_error(runner, output) if runner else runners.any_compile_error(output)
         ),
@@ -119,14 +119,15 @@ def _named(runner: str, line: str, names: Sequence[str]) -> bool:
     """
     text = runners.without_durations(line).strip()
     if runner == runners.JEST:
-        title = text.removeprefix("● ").rpartition(" \u203a ")[2]
-    elif runner == runners.VITEST:
-        title = text.rpartition(" > ")[2]
-    elif runner == runners.NODE:
-        title = _NODE_MARK.sub("", text)
-    else:
-        return any(name in text for name in names)
-    return title.strip() in names
+        text = " \u203a " + text.removeprefix("● ")
+        return any(text.endswith(f" \u203a {name.strip()}") for name in names)
+    if runner == runners.VITEST:
+        return any(text.endswith(f" > {name.strip()}") for name in names)
+    if runner == runners.NODE:
+        # The TAP that node prints puts a backslash before each of these.
+        title = re.sub(r"\\([\\#])", r"\1", _NODE_MARK.sub("", text))
+        return title in {name.strip() for name in names}
+    return any(name in text for name in names)
 
 
 def render(about: str, mutations: Sequence[Mutation], *, as_json: bool = False) -> str:

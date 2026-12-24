@@ -139,7 +139,7 @@ def run_spec(
         if baseline and key not in clean:
             outcome = process.run(mutation.cmd, spec.root / mutation.cwd, timeout=mutation.timeout)
             took[key] = outcome.seconds
-            clean[key] = "" if outcome.code == 0 else outcome.summary
+            clean[key] = "" if outcome.code == 0 else runners.why(mutation.cmd, outcome)
         if baseline and clean[key]:
             verdict = Verdict(
                 SKIP, mutation.name, f"the command fails even without the mutation: {clean[key]}"
@@ -158,9 +158,8 @@ def run_spec(
         if outcome.code == 0:
             say(f"restored: `{command}` passes again")
             continue
-        verdict = Verdict(
-            UNRESTORED, f"`{command}`", f"fails on the restored code: {outcome.summary}"
-        )
+        said = runners.why(mutation.cmd, outcome)
+        verdict = Verdict(UNRESTORED, f"`{command}`", f"fails on the restored code: {said}")
         verdicts.append(verdict)
         say(str(verdict))
     return verdicts

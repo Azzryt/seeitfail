@@ -44,8 +44,8 @@
     {
       "name": "a commit's lines are broken where they were",
       "file": "src/seeitfail/suggest.py",
-      "old": "        if sha is not None:",
-      "new": "        if False:",
+      "old": "            lines = diff.still_there(root, sha, change.path, lines)\n",
+      "new": "",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_commits_lines_are_broken_where_they_are_now"],
       "expect": ["FAILED tests/test_suggest.py::test_a_commits_lines_are_broken_where_they_are_now"]
     },
@@ -336,6 +336,14 @@
       "new": "    shown = f\"`{chr(32).join(cmd)}`\"",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_the_command_is_shown_as_you_typed_it"],
       "expect": ["FAILED tests/test_suggest.py::test_the_command_is_shown_as_you_typed_it"]
+    },
+    {
+      "name": "a commit whose lines have all changed since is not said to be",
+      "file": "src/seeitfail/suggest.py",
+      "old": "                skipped.append(f\"{change.path}: every line it wrote there has changed since\")\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_commit_whose_lines_have_all_changed_since_is_said_to_be"],
+      "expect": ["FAILED tests/test_suggest.py::test_a_commit_whose_lines_have_all_changed_since_is_said_to_be"]
     }
   ]
 }

@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from seeitfail import cli, from_commit, runners, spec, trial
+from seeitfail import cli, from_commit, process, run, runners, spec, trial
 from seeitfail.diff import Change, ChangeError
 
 from support import commit, git
@@ -118,7 +118,7 @@ def test_a_run_where_no_test_of_the_commit_fails_is_not_written(tmp_path):
     result = build(root)
 
     assert not result.mutations
-    assert result.outcomes[0].reason.startswith("the run failed, but no test the commit changed")
+    assert result.outcomes[0].reason == ("the run failed, but named no failing test: exit code 3")
 
 
 def test_a_fix_whose_undoing_stops_the_code_compiling_is_not_written(tmp_path):
@@ -214,6 +214,44 @@ def test_code_a_text_spec_cannot_hold_is_printed_as_json(tmp_path, capsys):
     assert "\n--- end\n" in mutation.old
 
 
+def test_a_spec_that_text_cannot_hold_is_written_as_json_beside_it(tmp_path, capsys):
+    marked = FIXED.replace(
+        "        return paid", '        """\n--- end\n        """\n        return paid'
+    )
+    root = repo(tmp_path, {"refunds.py": marked, "tests/test_refunds.py": TEST + CAPPED})
+    (tmp_path / "guard.json").write_text("{}", encoding="utf-8")
+    out = tmp_path / "guard.txt"
+
+    assert (
+        cli.main(["from-commit", "HEAD", "--root", str(root), "--cmd", CMD, "--out", str(out)]) == 0
+    )
+
+    assert not out.exists()
+    assert (tmp_path / "guard.json").read_text(encoding="utf-8") == "{}"
+    assert len(spec.load(tmp_path / "guard-2.json", root).mutations) == 1
+    assert "guard-2.json; review the spec" in capsys.readouterr().err
+
+
+def test_two_places_fixed_alike_that_are_one_now_are_undone_once(tmp_path):
+    code = CODE.replace("    return", "    paid = abs(paid)\n    return")
+    fixed = FIXED.replace("    if", "    paid = abs(paid)\n    if")
+    between = "\n\n" + "x = 1\n" * 9 + "\n\n"
+    root = repo(
+        tmp_path,
+        {
+            "refunds.py": fixed + between + fixed.replace("refund(", "refund_all("),
+            "tests/test_refunds.py": TEST + CAPPED,
+        },
+        before={"refunds.py": code + between + code.replace("refund(", "refund_all(")},
+    )
+    (root / "refunds.py").write_text(fixed, encoding="utf-8")
+
+    result = build(root)
+
+    assert [outcome.line for outcome in result.outcomes] == [3]
+    assert "refunds.py, line 3: a second hunk of the same text" in result.skipped
+
+
 def test_the_fixed_text_gets_lines_around_it_until_it_appears_once(tmp_path):
     credit = "\n\ndef credit(amount, paid):\n    return min(amount, paid)\n"
     root = repo(
@@ -300,6 +338,7 @@ GO_TEST = (
 
 def test_go_tests_run_by_package_and_name(tmp_path):
     (tmp_path / "go.mod").write_text("module example.com/shop\n", encoding="utf-8")
+    _write(tmp_path, "billing/refunds_test.go", GO_TEST)
     change = _change("billing/refunds_test.go", GO_TEST[:60], GO_TEST, (7, 12))
 
     chosen = from_commit._tests(tmp_path, [change], None)
@@ -314,6 +353,7 @@ def test_jest_is_chosen_from_the_package_and_runs_the_test_file(tmp_path):
         json.dumps({"devDependencies": {"jest": "^30.0.0"}}), encoding="utf-8"
     )
     after = 'test("part", () => {});\n\ntest("never more than paid", () => {\n  x();\n});\n'
+    _write(tmp_path, "web/src/refunds.test.js", after)
     change = _change("web/src/refunds.test.js", after[:24], after, (2, 5))
 
     chosen = from_commit._tests(tmp_path, [change], None)
@@ -323,12 +363,164 @@ def test_jest_is_chosen_from_the_package_and_runs_the_test_file(tmp_path):
     assert chosen.names == ("never more than paid",)
 
 
-def test_a_test_in_a_class_is_named_as_pytest_names_it():
-    after = "class TestRefunds:\n    def test_capped(self):\n        assert refund(15, 10) == 10\n"
+def _write(root: pathlib.Path, path: str, text: str) -> None:
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text(text, encoding="utf-8")
 
-    assert from_commit._enclosing(after.split("\n"), 2, runners.PYTEST) == (
-        "TestRefunds::test_capped"
+
+def test_a_table_beside_the_tests_makes_any_failure_in_the_file_count(tmp_path):
+    after = (
+        "test('falsy', () => {});\n\nconst cases = {\n  'foo/': 'foo',\n};\n"
+        "for (const input in cases) test(input, () => check(input));\n"
     )
+    _write(tmp_path, "refunds.test.js", after)
+    change = _change("refunds.test.js", "before", after, (3, 4))
+
+    chosen = from_commit._tests(tmp_path, [change], ("npx", "vitest", "run"))
+
+    assert chosen.cmd == ("npx", "vitest", "run", "refunds.test.js")
+    assert chosen.names == ()
+
+
+def test_a_test_renamed_since_is_left_out_and_said(tmp_path):
+    more = CAPPED + CAPPED.replace("capped", "capped_twice")
+    root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + more})
+    path = root / "tests/test_refunds.py"
+    path.write_text(path.read_text().replace("test_capped_twice", "test_cap"), encoding="utf-8")
+
+    result = build(root)
+
+    (mutation,) = result.mutations
+    assert mutation.cmd[len(PYTEST) :] == ("tests/test_refunds.py::test_capped",)
+    assert (
+        "tests/test_refunds.py, test_capped_twice: a test that is not there any more"
+        in result.skipped
+    )
+
+
+def test_tests_that_are_all_renamed_since_are_refused(tmp_path):
+    root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
+    (root / "tests/test_refunds.py").write_text(TEST, encoding="utf-8")
+
+    with pytest.raises(
+        ChangeError,
+        match=r"none of the tests the commit changed is there any more: "
+        r"tests/test_refunds\.py, test_capped$",
+    ):
+        build(root)
+
+
+def test_a_go_test_moved_within_its_package_is_still_there(tmp_path):
+    (tmp_path / "go.mod").write_text("module example.com/shop\n", encoding="utf-8")
+    _write(tmp_path, "billing/refunds_test.go", "package billing\n")
+    _write(tmp_path, "billing/caps_test.go", GO_TEST)
+    change = _change("billing/refunds_test.go", GO_TEST[:60], GO_TEST, (7, 12))
+
+    assert from_commit._tests(tmp_path, [change], None).names == ("TestCapped",)
+
+
+def test_test_files_gone_since_are_named(tmp_path):
+    root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
+    (root / "tests/test_refunds.py").unlink()
+
+    with pytest.raises(
+        ChangeError, match=r"none of the test files .* is there any more: tests/test_refunds\.py"
+    ):
+        build(root)
+
+
+def test_a_test_file_gone_since_is_left_out_and_said(tmp_path):
+    root = repo(
+        tmp_path,
+        {
+            "refunds.py": FIXED,
+            "tests/test_refunds.py": TEST + CAPPED,
+            "tests/test_old.py": "def test_old():\n    pass\n",
+        },
+    )
+    (root / "tests/test_old.py").unlink()
+
+    result = build(root)
+
+    assert len(result.mutations) == 1
+    assert "tests/test_old.py: a test file that is not there any more" in result.skipped
+
+
+def test_what_sets_the_project_up_is_not_undone(tmp_path):
+    root = repo(
+        tmp_path,
+        {
+            "refunds.py": FIXED,
+            "tests/test_refunds.py": TEST + CAPPED,
+            "pyproject.toml": "[project]\nversion = '2'\n",
+        },
+        before={"pyproject.toml": "[project]\nversion = '1'\n"},
+    )
+
+    result = build(root)
+
+    assert [item.file for item in result.outcomes] == ["refunds.py"]
+    assert "pyproject.toml: it sets the project up" in result.skipped
+
+
+def test_a_failure_in_another_test_is_named(tmp_path, monkeypatch):
+    failing = "FAIL  a.test.js > refund > part"
+    verdict = run.Verdict(run.CAUGHT, "undo", failing, (failing,))
+    monkeypatch.setattr(
+        trial,
+        "attempt",
+        lambda mutation, root, **kept: trial.Trial(mutation, verdict, "a.test.js > refund > part"),
+    )
+    tests = from_commit._Tests(runners.VITEST, ("npx", "vitest", "run"), "", ("caps",))
+
+    outcome = from_commit._try(
+        tmp_path, from_commit.Hunk("a.js", 1, "a", "b"), tests, "966f50a", None
+    )
+
+    assert outcome.reason == (
+        "the run failed, only in tests the commit did not change: a.test.js > refund > part"
+    )
+
+
+def test_an_undone_hunk_that_hangs_is_stopped_soon(tmp_path, monkeypatch):
+    slept = "import time\n\n\ndef refund(amount, paid):\n    time.sleep(60)\n"
+    root = repo(
+        tmp_path,
+        {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED},
+        before={"refunds.py": slept},
+    )
+    monkeypatch.setattr(from_commit, "_HANG_FLOOR", 1.0)
+    monkeypatch.setattr(run, "HANG_FACTOR", 1)
+
+    (outcome,) = build(root).outcomes
+
+    assert outcome.reason.startswith("still running after")
+
+
+def test_a_go_command_that_runs_no_test_is_refused(tmp_path, monkeypatch):
+    root = repo(
+        tmp_path,
+        {"refunds.go": "package shop // capped\n", "refunds_test.go": GO_TEST},
+        before={"refunds.go": "package shop\n", "go.mod": "module example.com/shop\n"},
+    )
+    said = "ok  \texample.com/shop\t0.002s"
+    outputs = [f"{said} [no tests to run]\n", f"{said}\n"]
+    monkeypatch.setattr(
+        process, "run", lambda *args, **kept: process.Outcome(0, outputs.pop(0), 0.1)
+    )
+
+    with pytest.raises(ChangeError, match="runs no test"):
+        from_commit.build(root, "HEAD")
+
+
+def test_a_node_test_file_may_have_any_name_when_it_declares_a_test(tmp_path):
+    texts = {"test/refunds.js": "test('caps', () => {});\n", "test/helper.js": "export {};\n"}
+    for path, text in texts.items():
+        _write(tmp_path, path, text)
+
+    changes = [_change(path, None, text, (0, 1)) for path, text in texts.items()]
+
+    assert from_commit._tests(tmp_path, changes, None).cmd == ("node", "--test", "test/refunds.js")
 
 
 def test_a_failing_test_is_the_commits_only_by_its_whole_name():
@@ -344,6 +536,16 @@ def test_a_failing_test_is_the_commits_only_by_its_whole_name():
         "FAIL  src/refunds.test.js > refund > caps",
     )
     assert trial.expected(runners.NODE, node, ["caps"]) == ("caps", "not ok", "✖")
+
+
+def test_a_title_that_holds_what_a_runner_joins_names_with_is_still_found():
+    jest = "  ● refund \u203a a \u203a b\n"
+    vitest = " FAIL  a.test.js > refund > paid > owed\n"
+    node = "not ok 1 - caps \\#12\n"
+
+    assert trial.expected(runners.JEST, jest, ["a \u203a b"]) == ("● refund \u203a a \u203a b",)
+    assert trial.expected(runners.VITEST, vitest, ["paid > owed"]) == (vitest.strip(),)
+    assert trial.expected(runners.NODE, node, ["caps #12"]) == ("caps \\#12", "not ok")
 
 
 def test_a_commit_that_changes_no_code_is_refused(tmp_path):
@@ -400,7 +602,7 @@ def test_tests_in_two_projects_are_refused(tmp_path):
 def test_test_files_no_runner_runs_are_refused(tmp_path):
     change = _change("tests/RefundsTest.java", None, "class RefundsTest {}\n", (0, 1))
 
-    with pytest.raises(ChangeError, match="knows no runner"):
+    with pytest.raises(ChangeError, match=r"none of those runs tests/RefundsTest\.java"):
         from_commit._tests(tmp_path, [change], None)
 
 

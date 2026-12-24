@@ -25,6 +25,13 @@ _TEST_NAME = re.compile(
     r"|.+_spec\.rb|.+_test\.dart|.+Tests?\.(?:java|kt|cs|swift|php))$"
 )
 _DOCS = (".md", ".rst", ".adoc")
+# What sets a project, its tools or its CI up; no test reads a failure from it.
+_SETUP_FOLDERS = frozenset({".github", ".gitlab", ".circleci"})
+_SETUP_NAME = re.compile(
+    r"^(?:pyproject\.toml|setup\.cfg|tox\.ini|pytest\.ini|package\.json|[jt]sconfig[\w.-]*\.json"
+    r"|.+\.config\.(?:[cm]?[jt]s|json)|go\.(?:mod|sum)|Cargo\.toml|pubspec\.yaml"
+    r"|.+\.lock|.+-lock\.(?:json|yaml)|\.[\w.-]+\.(?:ya?ml|json|toml|[cm]?js))$"
+)
 
 Range = tuple[int, int, int, int]
 """A changed range as git shows it: lines i1 to i2 before the change became lines j1 to j2
@@ -47,7 +54,7 @@ class Change:
 
 
 def kind(path: str) -> str:
-    """Whether [path] is a test file, documentation, a seeitfail spec, or code."""
+    """Whether [path] is a test file, documentation, a seeitfail spec, setup, or code."""
     parts = pathlib.PurePosixPath(path).parts
     name = parts[-1]
     if _TEST_NAME.match(name) or any(part in _TEST_FOLDERS for part in parts[:-1]):
@@ -56,6 +63,8 @@ def kind(path: str) -> str:
         return "docs"
     if parts[0] == spec.DEFAULT_FOLDER and name.endswith(spec.SPEC_SUFFIXES):
         return "spec"
+    if parts[0] in _SETUP_FOLDERS or _SETUP_NAME.match(name):
+        return "setup"
     return "code"
 
 

@@ -234,6 +234,17 @@ def test_a_commit_whose_file_is_gone_says_so(tmp_path):
     assert suggest.plan(root, commit="HEAD").skipped == []
 
 
+def test_a_commit_whose_lines_have_all_changed_since_is_said_to_be(tmp_path):
+    root = repo(tmp_path)
+    commit(root, {"refunds.py": AFTER}, "cap")
+    (root / "refunds.py").write_text(BEFORE, encoding="utf-8")
+
+    plan = suggest.plan(root, "HEAD")
+
+    assert not plan.edits
+    assert plan.skipped == ["refunds.py: every line it wrote there has changed since"]
+
+
 def test_a_change_since_a_branch_takes_committed_and_uncommitted_lines(tmp_path):
     root = repo(tmp_path, None)
     git(root, "checkout", "-q", "-b", "topic")

@@ -20,7 +20,7 @@ import pathlib
 import re
 from collections.abc import Callable, Sequence
 
-from seeitfail import diff, process, run, runners, trial
+from seeitfail import diff, process, run, runners, touched, trial
 from seeitfail.diff import Change, ChangeError
 from seeitfail.spec import Mutation
 
@@ -39,10 +39,16 @@ _LANGUAGE = {
     runners.NODE: _JS,
 }
 
-_PY_DEF = re.compile(r"^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)")
-_PY_CLASS = re.compile(r"^([ \t]*)class[ \t]+(\w+)")
-_GO_FUNC = re.compile(r"^func[ \t]+(?:\([^)]*\)[ \t]*)?(\w+)")
-_JS_TEST = re.compile(r"""\b(?:test|it)(?:\.\w+)*\s*\(\s*(['"`])((?:\\.|(?!\1).)+)\1""")
+_CHOOSES = "from-commit can choose single tests for pytest, go test, Jest, Vitest and node --test"
+# The clean run built whatever these runners need, so an undone hunk that runs
+# this many seconds, or ``run.HANG_FACTOR`` times as long, hangs.  Go compiles
+# each hunk anew, and gets the longer time ``seeitfail run`` gives.
+_HANG_FLOOR = 60.0
+
+
+# How go test ends a package some test of which ran and passed.
+_GO_RAN = re.compile(r"^ok\s(?!.*\[no tests to run\])", re.M)
+_NO_TEST_RAN = "with this hunk alone undone the code does not compile, so no test ran"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -89,8 +95,10 @@ class _Tests:
     cmd: tuple[str, ...]
     cwd: str
     # The tests the commit added or changed, to tell their failures from
-    # others in the same file; empty when a whole file runs.
+    # others in the same file; empty when any failure in the file counts.
     names: tuple[str, ...]
+    # Those the commit added or changed that are not in their file any more.
+    gone: tuple[str, ...] = ()
 
 
 def build(
@@ -116,17 +124,29 @@ def build(
         raise ChangeError(
             f"commit {short} changes no test file, so there is no test to read a failure from"
         )
-    chosen = _tests(root, tests, prefix)
+    there = [change for change in tests if (root / change.path).is_file()]
+    if not there:
+        raise ChangeError(
+            f"none of the test files commit {short} changed is there any more: "
+            f"{_few([change.path for change in tests])}"
+        )
+    chosen = _tests(root, there, prefix)
 
+    shown = f"`{' '.join(chosen.cmd)}`"
     clean = process.run(chosen.cmd, root / chosen.cwd)
     if clean.code != 0:
         raise ChangeError(
-            f"`{' '.join(chosen.cmd)}` fails even with the fix in place, so its failures "
-            f"cannot be told apart from the fix's: {clean.summary}"
+            f"{shown} fails even with the fix in place, so its failures cannot be told "
+            f"apart from the fix's: {runners.why(chosen.cmd, clean)}"
         )
-    say(f"`{' '.join(chosen.cmd)}` passes with the fix in place")
+    if chosen.runner == runners.GO and not _GO_RAN.search(clean.output):
+        raise ChangeError(f"{shown} runs no test, so there is no failure to read")
+    say(f"{shown} passes with the fix in place")
+    timeout = run.hang_limit(clean.seconds)
+    if chosen.runner != runners.GO:
+        timeout = max(_HANG_FLOOR, run.HANG_FACTOR * clean.seconds)
 
-    skipped: list[str] = []
+    skipped = [f"{name}: a test that is not there any more" for name in chosen.gone]
     outcomes: list[Outcome] = []
     for change in changes:
         kind = diff.kind(change.path)
@@ -134,7 +154,9 @@ def build(
             skipped.append(f"{change.path}: not UTF-8 text")
             continue
         if kind != "code":
-            skipped.append(f"{change.path}: {'a test file' if kind == 'test' else 'not code'}")
+            gone = " that is not there any more" if change in tests and change not in there else ""
+            what = {"test": f"a test file{gone}", "setup": "it sets the project up"}
+            skipped.append(f"{change.path}: {what.get(kind, 'not code')}")
             continue
         if change.before is None or change.after is None:
             made = "added" if change.before is None else "deleted"
@@ -144,11 +166,15 @@ def build(
             outcomes.append(outcome)
             say(str(outcome))
             continue
+        undone: list[Hunk | Outcome] = []
         for item in _hunks(change, diff.now(root, change.path)):
+            if isinstance(item, Hunk) and item in undone:
+                # Two places the commit fixed alike have become one since.
+                skipped.append(f"{item.file}, line {item.line}: a second hunk of the same text")
+                continue
+            undone.append(item)
             outcome = (
-                item
-                if isinstance(item, Outcome)
-                else _try(root, item, chosen, short, run.hang_limit(clean.seconds))
+                item if isinstance(item, Outcome) else _try(root, item, chosen, short, timeout)
             )
             outcomes.append(outcome)
             say(str(outcome))
@@ -156,9 +182,8 @@ def build(
     if any(item.mutation for item in outcomes) and runners.restore_run_needed(chosen.cmd):
         again = process.run(chosen.cmd, root / chosen.cwd)
         if again.code != 0:
-            raise ChangeError(
-                f"`{' '.join(chosen.cmd)}` fails on the restored code: {again.summary}"
-            )
+            said = runners.why(chosen.cmd, again)
+            raise ChangeError(f"{shown} fails on the restored code: {said}")
     return Result(f"Guards the fix in commit {short}: {subject}", outcomes, skipped)
 
 
@@ -184,16 +209,18 @@ def _try(
         return Outcome(hunk.file, hunk.line, reason=reason)
     # A run that never reached the tests proves nothing about them.
     if not tried.compiled:
-        return Outcome(
-            hunk.file, hunk.line, reason="without the fix the code does not compile, so no test ran"
-        )
+        return Outcome(hunk.file, hunk.line, reason=_NO_TEST_RAN)
     if not tried.mutation.expect:
-        return Outcome(
-            hunk.file,
-            hunk.line,
-            reason=f"the run failed, but no test the commit changed failed: {tried.summary}",
-        )
+        others = "only in tests the commit did not change"
+        said = others if tried.verdict.failures else "but named no failing test"
+        return Outcome(hunk.file, hunk.line, reason=f"the run failed, {said}: {tried.summary}")
     return Outcome(hunk.file, hunk.line, mutation=tried.mutation)
+
+
+def _few(names: Sequence[str]) -> str:
+    """The first of [names], and how many more there are."""
+    more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+    return ", ".join(names[:3]) + more
 
 
 def _hunks(change: Change, current: str | None) -> list[Hunk | Outcome]:
@@ -262,14 +289,12 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
     if prefix is not None:
         runner = runners.kind(list(prefix))
         if runner not in _SELECTABLE:
-            raise ChangeError(
-                f"from-commit can choose single tests for pytest, go test, Jest, Vitest and "
-                f"node --test, and `{' '.join(prefix)}` runs none of those"
-            )
+            raise ChangeError(f"{_CHOOSES}, and `{' '.join(prefix)}` runs none of those")
     else:
         found = {_runner_for(root, change.path) for change in present} - {""}
         if not found:
-            raise ChangeError("from-commit knows no runner for the commit's test files")
+            paths = _few([change.path for change in present])
+            raise ChangeError(f"{_CHOOSES}, and none of those runs {paths}")
         if len(found) > 1:
             raise ChangeError(
                 "the commit changes tests for more than one runner; "
@@ -279,7 +304,7 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
     files = [
         change
         for change in present
-        if change.path.endswith(_LANGUAGE[runner]) and _runnable(change.path, runner)
+        if change.path.endswith(_LANGUAGE[runner]) and _runnable(change, runner)
     ]
     if not files:
         raise ChangeError(f"the commit changes no test file that {runner} runs")
@@ -287,23 +312,34 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
 
     selected: list[str] = []
     names: list[str] = []
+    gone: list[str] = []
     whole = False
     for change in files:
         local = (
             pathlib.PurePosixPath(change.path).relative_to(cwd).as_posix() if cwd else change.path
         )
-        touched = _touched(change, runner)
-        whole = whole or not touched
-        names += [name.rpartition("::")[2] for name in touched]
+        found = touched.names(change, runner)
+        left = _still_there(root, change, found, runner)
+        gone += [f"{change.path}, {name}" for name in found if name not in left]
+        if found and not left:
+            continue
+        # A test whose name only its run tells, or a table beside the tests.
+        any_of_them = not left or "" in left
+        whole = whole or any_of_them
         if runner == runners.PYTEST:
-            selected += [f"{local}::{name}" for name in touched] or [local]
-        elif runner == runners.GO:
+            names += [name.rpartition("::")[2] for name in left]
+            selected += [local] if any_of_them else [f"{local}::{name}" for name in left]
+            continue
+        names += left
+        if runner == runners.GO:
             folder = pathlib.PurePosixPath(local).parent.as_posix()
             package = "." if folder == "." else f"./{folder}"
             if package not in selected:
                 selected.append(package)
         else:
             selected.append(local)
+    if not selected:
+        raise ChangeError(f"none of the tests the commit changed is there any more: {_few(gone)}")
     if runner == runners.GO and names and not whole:
         selected += ["-run", f"^({'|'.join(sorted(set(names)))})$"]
     default = {
@@ -314,62 +350,22 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
         runners.NODE: ("node", "--test"),
     }[runner]
     cmd = (*(prefix if prefix is not None else default), *selected)
-    return _Tests(runner, cmd, cwd, () if whole else tuple(sorted(set(names))))
+    return _Tests(runner, cmd, cwd, () if whole else tuple(sorted(set(names))), tuple(gone))
 
 
-def _touched(change: Change, runner: str) -> list[str]:
-    """The tests in [change] whose lines the commit changed; empty when it is a new file."""
-    assert change.after is not None
-    if change.before is None:
-        return []
-    after = change.after.split("\n")
-    lines: set[int] = set()
-    for _, _, j1, j2 in change.ranges:
-        lines.update(range(j1, max(j2, j1 + 1)))
-    found: list[str] = []
-    for index in sorted(lines):
-        index = min(index, len(after) - 1)
-        # A blank line between two tests belongs to neither.
-        if not after[index].strip():
-            continue
-        name = _enclosing(after, index, runner)
-        if name and name not in found:
-            found.append(name)
-    return found
-
-
-def _enclosing(lines: list[str], index: int, runner: str) -> str:
-    """The test that line [index] belongs to, in pytest's form for pytest; empty for none."""
-    if runner == runners.PYTEST:
-        line = lines[index]
-        depth = len(line) - len(line.lstrip()) if line.strip() else 1 << 30
-        for number in range(index, -1, -1):
-            match = _PY_DEF.match(lines[number])
-            if match and (number == index or len(match[1]) < depth):
-                if not match[2].startswith("test"):
-                    # A helper inside a test is still part of that test.
-                    depth = len(match[1])
-                    continue
-                for above in range(number - 1, -1, -1):
-                    owner = _PY_CLASS.match(lines[above])
-                    if owner and len(owner[1]) < len(match[1]):
-                        return f"{owner[2]}::{match[2]}" if owner[2].startswith("Test") else ""
-                return match[2]
-            if match is None and lines[number].strip():
-                text = lines[number]
-                depth = min(depth, len(text) - len(text.lstrip()))
-        return ""
+def _still_there(root: pathlib.Path, change: Change, names: list[str], runner: str) -> list[str]:
+    """Those of [names], which [change] touched, that its file still declares, or its Go package."""
+    paths = [change.path]
     if runner == runners.GO:
-        for number in range(index, -1, -1):
-            match = _GO_FUNC.match(lines[number])
-            if match:
-                return match[1] if match[1].startswith("Test") else ""
-        return ""
-    for number in range(index, -1, -1):
-        match = _JS_TEST.search(lines[number])
-        if match:
-            return match[2]
-    return ""
+        folder = pathlib.PurePosixPath(change.path).parent
+        beside = (root / folder).glob("*_test.go")
+        paths = [(folder / path.name).as_posix() for path in beside]
+    declared = {""}
+    for path in paths:
+        declared.update(
+            test.name for test in touched.tests(path, diff.now(root, path) or "", runner)
+        )
+    return [name for name in names if name in declared]
 
 
 def _runner_for(root: pathlib.Path, path: str) -> str:
@@ -396,14 +392,17 @@ def _runner_for(root: pathlib.Path, path: str) -> str:
     return ""
 
 
-def _runnable(path: str, runner: str) -> bool:
-    """Whether [path] holds tests the runner runs, rather than helpers for them."""
-    name = pathlib.PurePosixPath(path).name
+def _runnable(change: Change, runner: str) -> bool:
+    """Whether [change] is to a file of tests the runner runs, rather than of helpers for them."""
+    path, name = change.path, pathlib.PurePosixPath(change.path).name
     if runner == runners.PYTEST:
         return name.startswith("test_") or name.endswith("_test.py")
     if runner == runners.GO:
         return name.endswith("_test.go")
-    return re.search(r"\.(?:test|spec)\.[cm]?[jt]sx?$", name) is not None or "__tests__" in path
+    if re.search(r"(?:^|\.)(?:test|spec)\.[cm]?[jt]sx?$", name) or "__tests__" in path:
+        return True
+    # node --test runs any file it is given; one that declares a test is no helper.
+    return runner == runners.NODE and bool(touched.tests(path, change.after or "", runner))
 
 
 def _cwd(root: pathlib.Path, files: list[Change], runner: str) -> str:
