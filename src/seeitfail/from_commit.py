@@ -14,11 +14,12 @@ person to read.  A hunk is written only when ``run.judge``, the same judge
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 import json
 import pathlib
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Sequence, Set
 
 from seeitfail import diff, process, run, runners, touched, trial
 from seeitfail.diff import Change, ChangeError
@@ -148,6 +149,7 @@ def build(
     if chosen.runner != runners.GO:
         timeout = max(_HANG_FLOOR, run.HANG_FACTOR * clean.seconds)
 
+    shared = _shared(changes) - chosen.asks
     skipped = [f"{name}: a test that is not there any more" for name in chosen.gone]
     outcomes: list[Outcome] = []
     for change in changes:
@@ -176,7 +178,9 @@ def build(
                 continue
             undone.append(item)
             outcome = (
-                item if isinstance(item, Outcome) else _try(root, item, chosen, short, timeout)
+                item
+                if isinstance(item, Outcome)
+                else _try(root, item, chosen, short, timeout, shared)
             )
             outcomes.append(outcome)
             say(str(outcome))
@@ -190,9 +194,17 @@ def build(
 
 
 def _try(
-    root: pathlib.Path, hunk: Hunk, tests: _Tests, short: str, timeout: float | None
+    root: pathlib.Path,
+    hunk: Hunk,
+    tests: _Tests,
+    short: str,
+    timeout: float | None,
+    shared: Set[str] = frozenset(),
 ) -> Outcome:
-    """Undo [hunk], run the commit's tests once, put the file back, and judge the run."""
+    """Undo [hunk], run the commit's tests once, put the file back, and judge the run.
+
+    [shared] holds the names that more than one hunk of the fix brought or took.
+    """
     undone = Mutation(
         name=f"undo {short} in {hunk.file}, line {hunk.line}",
         file=hunk.file,
@@ -217,9 +229,9 @@ def _try(
         said = others if tried.verdict.failures else "but named no failing test"
         return Outcome(hunk.file, hunk.line, reason=f"the run failed, {said}: {tried.summary}")
     # Code that names what is not there fails wherever a test reaches it, as code
-    # that does not compile would, and shows nothing of what the fix does.
-    taken = _words(hunk.old) ^ _words(hunk.new)
-    if tried.missing and tried.missing <= taken - tests.asks:
+    # that does not compile would, and shows nothing of what the fix does.  Unless
+    # the name is this hunk's alone: then its absence was the bug.
+    if tried.missing and tried.missing <= (_words(hunk.old) ^ _words(hunk.new)) & shared:
         reason = (
             f"undoing it alone leaves the code without {_few(sorted(tried.missing))}, "
             "so the tests failed before the fix was in question"
@@ -232,10 +244,33 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[\w$]+", text))
 
 
+def _shared(changes: Sequence[Change]) -> set[str]:
+    """The words that more than one hunk of the code in [changes] added or took away."""
+    hunks: collections.Counter[str] = collections.Counter()
+    for change in changes:
+        if diff.kind(change.path) != "code":
+            continue
+        before, after = (change.before or "").split("\n"), (change.after or "").split("\n")
+        for i1, i2, j1, j2 in _groups(change):
+            hunks.update(_words("\n".join(before[i1:i2])) ^ _words("\n".join(after[j1:j2])))
+    return {word for word, count in hunks.items() if count > 1}
+
+
 def _few(names: Sequence[str]) -> str:
     """The first of [names], and how many more there are."""
     more = f" and {len(names) - 3} more" if len(names) > 3 else ""
     return ", ".join(names[:3]) + more
+
+
+def _groups(change: Change) -> list[list[int]]:
+    """The changed ranges of [change], those a few lines apart as one."""
+    groups: list[list[int]] = []
+    for i1, i2, j1, j2 in change.ranges:
+        if groups and i1 - groups[-1][1] <= _JOIN:
+            groups[-1][1], groups[-1][3] = i2, j2
+        else:
+            groups.append([i1, i2, j1, j2])
+    return groups
 
 
 def _hunks(change: Change, current: str | None) -> list[Hunk | Outcome]:
@@ -243,13 +278,7 @@ def _hunks(change: Change, current: str | None) -> list[Hunk | Outcome]:
     assert change.before is not None and change.after is not None
     before = change.before.split("\n")
     after = change.after.split("\n")
-    groups: list[list[int]] = []
-    for i1, i2, j1, j2 in change.ranges:
-        if groups and i1 - groups[-1][1] <= _JOIN:
-            groups[-1][1], groups[-1][3] = i2, j2
-        else:
-            groups.append([i1, i2, j1, j2])
-
+    groups = _groups(change)
     found: list[Hunk | Outcome] = []
     for index, (i1, i2, j1, j2) in enumerate(groups):
         line = j1 + 1

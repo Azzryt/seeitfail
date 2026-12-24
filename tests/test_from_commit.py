@@ -156,14 +156,27 @@ def test_a_hunk_that_only_takes_a_name_away_is_not_written(tmp_path):
     assert call.mutation
 
 
-def test_a_name_that_a_test_asks_for_itself_is_the_fix(tmp_path):
-    asks = "\n\ndef test_cap():\n    import refunds\n\n    assert refunds.cap(15, 10) == 10\n"
+def test_a_name_whose_absence_was_the_bug_is_guarded(tmp_path):
+    code = "import math\n" + AROUND + "def refund(amount, paid):\n    return math.floor(amount)\n"
     root = repo(
         tmp_path,
-        {"refunds.py": CODE + "\n\n" + CAP, "tests/test_refunds.py": TEST + asks},
+        {"refunds.py": code, "tests/test_refunds.py": TEST + CAPPED.replace("== 10", "== 15")},
+        before={"refunds.py": code.replace("import math\n", "")},
     )
 
     assert len(build(root).mutations) == 1
+
+
+def test_a_name_that_a_test_asks_for_itself_is_the_fix(tmp_path):
+    asks = "\n\ndef test_cap():\n    import refunds\n\n    assert refunds.cap(15, 10) == 10\n"
+    calls = "def refund(amount, paid):\n    return cap(amount, paid)\n"
+    root = repo(
+        tmp_path,
+        {"refunds.py": CAP + AROUND + calls, "tests/test_refunds.py": TEST + CAPPED + asks},
+        before={"refunds.py": AROUND + CODE},
+    )
+
+    assert len(build(root).mutations) == 2
 
 
 def test_the_commits_tests_must_pass_with_the_fix(tmp_path):
@@ -405,11 +418,16 @@ def test_a_table_beside_the_tests_makes_any_failure_in_the_file_count(tmp_path):
         "for (const input in cases) test(input, () => check(input));\n"
     )
     _write(tmp_path, "refunds.test.js", after)
-    change = _change("refunds.test.js", "before", after, (3, 4))
+    named = "test('caps', () => {\n  caps();\n});\n"
+    _write(tmp_path, "caps.test.js", named)
+    changes = [
+        _change("refunds.test.js", "before", after, (3, 4)),
+        _change("caps.test.js", "before", named, (1, 2)),
+    ]
 
-    chosen = from_commit._tests(tmp_path, [change], ("npx", "vitest", "run"))
+    chosen = from_commit._tests(tmp_path, changes, ("npx", "vitest", "run"))
 
-    assert chosen.cmd == ("npx", "vitest", "run", "refunds.test.js")
+    assert chosen.cmd == ("npx", "vitest", "run", "refunds.test.js", "caps.test.js")
     assert chosen.names == ()
 
 
