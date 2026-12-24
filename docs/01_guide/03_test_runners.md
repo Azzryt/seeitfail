@@ -21,8 +21,8 @@ expect: FAILED tests/test_refunds.py::test_refund_needs_approval
 
 - pytest prints `FAILED <file>::<test>` in its summary for each failing test.
   Use that line, without the message after it, as the `expect` text.
-- A file that fails to import (`ERROR collecting`) is reported as a compile
-  error, not a failing test.
+- A file that fails to import (`ERROR collecting`), or a `conftest.py` that
+  does, is reported as a compile error, not a failing test.
 - `check` makes sure the expected file exists, and that it still defines each
   test and class named. A class with base classes may inherit its tests, so
   names after it are not checked.
