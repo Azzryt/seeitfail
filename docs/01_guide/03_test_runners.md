@@ -62,6 +62,8 @@ expect: a refund needs approval [E]
   reporters print that line only when the test fails.
 - A test's groups are printed before its name. The end of the name is
   enough, such as `needs approval [E]`.
+- A test file that does not load (`Failed to load`), because it does not
+  compile for instance, is reported as a compile error, not a failing test.
 - With colour on (`--color`), dart test puts colour codes between a name and
   its ` [E]`. seeitfail removes colour codes from every command's output
   before it looks for the expected text, so the same spec matches either way.
@@ -97,6 +99,8 @@ expect: a refund needs approval
   then requires both on the same line, which only a failing test prints.
 - `--test-reporter=tap` fixes the format. Without it, Node picks a reporter
   for you, and the marker it prints can differ.
+- A test file that stops before its tests run, on a syntax error for
+  instance, is reported as a compile error, not a failing test.
 - When the command names its test files, `check` reads the expected titles
   from them without running Node. It skips dynamic titles, and commands
   whose test files it cannot tell.

@@ -195,6 +195,31 @@ def test_junit_reports_written_before_the_run_are_not_read(tmp_path):
             "XCTAssertEqual failed",
             False,
         ),
+        (
+            runners.NODE,
+            "# SyntaxError: Unexpected token '{'\n#     at compileSourceTextModule\n"
+            "# Node.js v22.24.0\n# Subtest: refunds.test.mjs\nnot ok 1 - refunds.test.mjs",
+            True,
+        ),
+        (
+            runners.NODE,
+            "RefundError: at import\n\nNode.js v22.24.0\n✖ refunds.test.mjs (282.0622ms)",
+            True,
+        ),
+        (runners.NODE, "not ok 1 - a refund needs approval", False),
+        (
+            runners.DART,
+            '00:00 +0 -1: loading test/refunds_test.dart [E]\n  Failed to load "test/refunds_test'
+            ".dart\":\n  lib/refunds.dart:16:10: Error: A value of type 'Null' can't be returned",
+            True,
+        ),
+        (
+            runners.FLUTTER,
+            '00:01 +0 -1: loading /shop/test/refunds_test.dart [E]\n  Failed to load "/shop/test'
+            '/refunds_test.dart": Compilation failed',
+            True,
+        ),
+        (runners.DART, "00:00 +0 -1: a refund needs approval [E]", False),
         ("", "[build failed]", False),
     ],
     ids=[
@@ -220,11 +245,41 @@ def test_junit_reports_written_before_the_run_are_not_read(tmp_path):
         "swift-compile-driver-error",
         "swift-compiler-command-error",
         "swift-test-assertion-failure",
+        "node-syntax-error",
+        "node-stopped-at-import",
+        "node-test-failed",
+        "dart-load-error",
+        "flutter-load-error",
+        "dart-test-failed",
         "unknown-runner",
     ],
 )
 def test_a_compile_error_is_told_apart_from_a_failing_test(runner, output, expected):
     assert runners.compile_error(runner, output) is expected
+
+
+def test_a_runner_that_builds_first_is_told_from_one_that_does_not():
+    assert runners.builds("go test ./...") and runners.builds(["cargo", "test"])
+    assert not runners.builds("pytest tests") and not runners.builds("make test")
+
+
+def test_a_command_it_does_not_know_may_hold_any_runners_compile_error():
+    assert runners.any_compile_error("go: building\nFAIL\texample.com/shop [build failed]\n")
+    assert not runners.any_compile_error("--- FAIL: TestCapped (0.00s)\nmake: *** [test] Error 1")
+
+
+def test_a_test_file_that_stopped_before_its_tests_is_no_failing_test():
+    node = (
+        "✖ caps the payment (0.4ms)\nnot ok 2 - reads refunds.mjs\n"
+        "not ok 1 - refunds.test.mjs\n✖ web/refunds.spec.ts (267.6419ms)\n✖ failing tests:\n"
+    )
+    assert runners.failing_tests(runners.NODE, node) == [
+        "✖ caps the payment (0.4ms)",
+        "not ok 2 - reads refunds.mjs",
+    ]
+    dart = "00:00 +0 -1: loading test/refunds_test.dart [E]\n00:01 +0 -2: caps the payment [E]\n"
+    for runner in (runners.DART, runners.FLUTTER):
+        assert runners.failing_tests(runner, dart) == ["00:01 +0 -2: caps the payment [E]"]
 
 
 def test_expected_texts_and_failure_markers():

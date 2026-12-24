@@ -55,16 +55,25 @@ _PHPUNIT_FAILURE = re.compile(
     r'(?: with data set (?:#\d+|".*")(?: \(.*\))?|(?:#\d+|@.+) with data \(.*\))?\s*$'
 )
 
+# The lines dart test and node --test print for a test file that stopped
+# before its tests ran, and the heading node gives its failures: no tests.
+_DART_LOADING = re.compile(r": loading .+\.dart \[E\]")
+_NODE_NO_TEST = re.compile(
+    r"\s*(?:✖ failing tests:|(?:not ok \d+ - |✖ )\S+\.[cm]?[jt]sx?(?: \([\d.]+ms\))?)\s*$"
+)
+
 # A line that reports a failing test, for each runner.
 _FAILURE_LINE: dict[str, Callable[[str], bool]] = {
-    FLUTTER: lambda line: "[E]" in line,
-    DART: lambda line: "[E]" in line,
+    FLUTTER: lambda line: "[E]" in line and not _DART_LOADING.search(line),
+    DART: lambda line: "[E]" in line and not _DART_LOADING.search(line),
     PYTEST: lambda line: line.startswith(("FAILED ", "ERROR ")),
     UNITTEST: lambda line: (
         line.startswith(("FAIL: ", "ERROR: ")) and "(unittest.loader._FailedTest" not in line
     ),
     GO: lambda line: line.lstrip().startswith("--- FAIL:"),
-    NODE: lambda line: line.lstrip().startswith(("not ok ", "✖ ")),
+    NODE: lambda line: (
+        line.lstrip().startswith(("not ok ", "✖ ")) and not _NODE_NO_TEST.match(line)
+    ),
     JEST: lambda line: line.lstrip().startswith("● ") and "Test suite failed to run" not in line,
     VITEST: lambda line: line.lstrip().startswith("FAIL ") and " > " in line,
     CARGO: lambda line: line.lstrip().startswith("test ") and line.rstrip().endswith(" ... FAILED"),
@@ -79,6 +88,10 @@ _FAILURE_LINE: dict[str, Callable[[str], bool]] = {
 
 # What a runner prints when the code did not compile, so that no test ran.
 _COMPILE_ERROR = {
+    FLUTTER: re.compile(r'^\s*Failed to load "', re.M),
+    DART: re.compile(r'^\s*Failed to load "', re.M),
+    # Node names its version last when a test file ends before its tests can run.
+    NODE: re.compile(r"^(?:# )?Node\.js v\d", re.M),
     GRADLE: re.compile(r"> Task \S*:compile\S* FAILED|Execution failed for task '\S*:compile\S*'"),
     GO: re.compile(r"\[(?:build|setup) failed\]"),
     PYTEST: re.compile(r"ERROR collecting "),
@@ -105,6 +118,11 @@ _NOTHING_KEPT = frozenset({PYTEST, GO, NODE, JEST, VITEST})
 # Launchers that start a package's own program, never one of its scripts.
 _LAUNCHERS = frozenset({"npx", "pnpx", "bunx"})
 _PYTHON = re.compile(r"(?:python|pypy)[\d.]*|py")
+
+
+def builds(cmd: str | Sequence[str]) -> bool:
+    """Whether [cmd] builds the code before it tests it, so a run after an edit takes longer."""
+    return kind(cmd) in (GO, CARGO, DART, FLUTTER, GRADLE, MAVEN, DOTNET, SWIFT)
 
 
 def restore_run_needed(cmd: str | Sequence[str]) -> bool:
@@ -201,6 +219,11 @@ def failing_tests(runner: str, output: str) -> list[str]:
     return [line.strip() for line in output.splitlines() if any(check(line) for check in checks)]
 
 
+def printed_by(line: str) -> str:
+    """The runner that reports a failing test the way [line] does; an empty string for none."""
+    return next((runner for runner, check in _FAILURE_LINE.items() if check(line)), "")
+
+
 def junit_failures(pattern: str, base: pathlib.Path, since: float) -> list[str] | None:
     """The failing tests in the JUnit XML reports below [base] written since [since].
 
@@ -232,6 +255,11 @@ def compile_error(runner: str, output: str) -> bool:
     """Whether [output] says the code did not compile, so that no test ran."""
     pattern = _COMPILE_ERROR.get(runner)
     return bool(pattern and pattern.search(output))
+
+
+def any_compile_error(output: str) -> bool:
+    """Whether [output] holds any known runner's compile error, for a command not recognised."""
+    return any(pattern.search(output) for pattern in _COMPILE_ERROR.values())
 
 
 def missing_expectations(expect: Sequence[str], output: str) -> list[str]:

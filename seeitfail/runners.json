@@ -312,6 +312,46 @@
       "new": "    PHPUNIT: re.compile(r\"(?m)^\\s*(?:ParseError|Fatal error|Error):\"),",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py"],
       "expect": ["FAILED tests/test_runners.py::test_phpunit_runtime_error_is_not_a_compile_error"]
+    },
+    {
+      "name": "a Dart test file that did not load is a failing test",
+      "file": "src/seeitfail/runners.py",
+      "old": "DART: lambda line: \"[E]\" in line and not _DART_LOADING.search(line),\n    PYTEST",
+      "new": "DART: lambda line: \"[E]\" in line,\n    PYTEST",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_test_file_that_stopped_before_its_tests_is_no_failing_test"],
+      "expect": ["FAILED tests/test_runners.py::test_a_test_file_that_stopped_before_its_tests_is_no_failing_test"]
+    },
+    {
+      "name": "a Node test file that stopped is a failing test",
+      "file": "src/seeitfail/runners.py",
+      "old": " and not _NODE_NO_TEST.match(line)",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_test_file_that_stopped_before_its_tests_is_no_failing_test"],
+      "expect": ["FAILED tests/test_runners.py::test_a_test_file_that_stopped_before_its_tests_is_no_failing_test"]
+    },
+    {
+      "name": "a Node test file that stopped is no compile error",
+      "file": "src/seeitfail/runners.py",
+      "old": "    NODE: re.compile(r\"^(?:# )?Node\\.js v\\d\", re.M),\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_compile_error_is_told_apart_from_a_failing_test"],
+      "expect": ["FAILED tests/test_runners.py::test_a_compile_error_is_told_apart_from_a_failing_test"]
+    },
+    {
+      "name": "a Dart test file that did not load is no compile error",
+      "file": "src/seeitfail/runners.py",
+      "old": "    DART: re.compile(r'^\\s*Failed to load \"', re.M),\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_compile_error_is_told_apart_from_a_failing_test"],
+      "expect": ["FAILED tests/test_runners.py::test_a_compile_error_is_told_apart_from_a_failing_test"]
+    },
+    {
+      "name": "a compile error behind a command it does not know goes unseen",
+      "file": "src/seeitfail/runners.py",
+      "old": "    return any(pattern.search(output) for pattern in _COMPILE_ERROR.values())",
+      "new": "    return False",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_command_it_does_not_know_may_hold_any_runners_compile_error"],
+      "expect": ["FAILED tests/test_runners.py::test_a_command_it_does_not_know_may_hold_any_runners_compile_error"]
     }
   ]
 }

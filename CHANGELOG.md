@@ -25,6 +25,9 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
   two places match about as well, or when the code changed where the mutation
   edits it. `check --fix` writes the offers into their specs, changing nothing
   else; each is unproved until it runs.
+- A test file that stops before its tests run, on a syntax error for instance,
+  is reported as a compile error, not a failing test, for node --test, flutter
+  test and dart test too.
 
 ## 2026.12.6 (2026-12-21)
 
