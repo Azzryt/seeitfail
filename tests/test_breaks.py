@@ -226,6 +226,7 @@ def test_half_a_condition_before_a_question_mark_is_none():
     assert "the condition is never true" not in edits("a.js", "x = a &&\n  b\n  ? c\n  : d;\n", 2)
     assert "the condition is never true" not in edits("a.js", "x = f(a,\n  b)\n  ? c\n  : d;\n", 2)
     assert edits("a.ts", "function f(): A extends B\n    ? C\n    : D {\n", 1) == {}
+    assert edits("a.dart", "x = a is Map<B, C>\n    ? d\n    : e;\n", 1) == {}
     assert "returns False" in edits("a.py", "def f():\n    return a == b\n\n\nif x:\n    y()\n", 2)
 
 

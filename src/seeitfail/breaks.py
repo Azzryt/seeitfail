@@ -540,6 +540,8 @@ class _Source:
         """The condition that ends line [number], when the ``?`` that asks it starts the next."""
         if self._next_word(number) != "?" or min(token.depth for token in tokens) < 0:
             return None
+        if self.code[number].rstrip().endswith(">"):
+            return None  # it ends in a type, whose commas look like the edge of a value
         depth = tokens[-1].depth
         first = len(tokens)
         while first and not _is_edge(tokens[first - 1], depth):

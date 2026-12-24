@@ -472,6 +472,14 @@
       "new": "        if first == len(tokens):",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"],
       "expect": ["FAILED tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"]
+    },
+    {
+      "name": "a type before a question mark is cut at its comma",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if self.code[number].rstrip().endswith(\">\"):",
+      "new": "        if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"],
+      "expect": ["FAILED tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"]
     }
   ]
 }
