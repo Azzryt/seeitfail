@@ -274,6 +274,7 @@ _ERROR_LINE = re.compile(
     r"(?:[\w.]*(?:Error|Exception)|error|fatal|panic)\b.*\S)",
     re.M,
 )
+_NODE_FILE = re.compile(r"^(?:not ok \d+ - |✖ )(\S+\.[cm]?[jt]sx?)\b", re.M)
 _MOST_SAID = 160
 
 
@@ -288,8 +289,13 @@ def why(cmd: str | Sequence[str], outcome: process.Outcome) -> str:
     lines = failing_tests(kind(cmd), outcome.output)
     if lines:
         return named(lines)
-    error = None if outcome.signal else _ERROR_LINE.search(outcome.output)
-    return error[1][:_MOST_SAID] if error else outcome.summary
+    if outcome.signal:
+        return outcome.summary
+    error = _ERROR_LINE.search(outcome.output)
+    stopped = _NODE_FILE.search(outcome.output)
+    if error:
+        return error[1][:_MOST_SAID]
+    return f"{stopped[1]} ended before its tests did" if stopped else outcome.summary
 
 
 def named(lines: Sequence[str]) -> str:
@@ -298,6 +304,39 @@ def named(lines: Sequence[str]) -> str:
     tests = list(dict.fromkeys(marks.sub("", without_durations(line)).strip() for line in lines))
     more = f" and {len(tests) - 1} more" if len(tests) > 1 else ""
     return tests[0][:_MOST_SAID] + more
+
+
+# The error a failing test shows, by its name; or in the TAP that node prints, without one.
+_SHOWN_ERROR = re.compile(
+    r"^\s*(?:E\s+)?(?:(?:\w+\.)*\w*(?:Error|Exception)(?: \[\w+\])?: (?P<said>.*)"
+    r"|error: (?:'(?P<tap>.*)'|(?P<more>[|>]).*))$",
+    re.M,
+)
+_NO_SUCH_NAME = re.compile(
+    r"name '(\w+)' is not defined|([\w$]+) is not defined$|has no attribute '(\w+)'"
+    r"|cannot import name '(\w+)'|(?:^|\.)([\w$]+) is not a function"
+)
+
+
+def missing_names(runner: str, output: str) -> frozenset[str]:
+    """The names that the failing tests in [output] say are not there, when they say nothing else.
+
+    Empty as soon as one of them fails for another reason, such as a wrong value.
+    """
+    said = [
+        match["said"] or match["tap"] or ""
+        for match in _SHOWN_ERROR.finditer(output)
+        if not re.match(r"\d+ subtests? failed$", match["tap"] or "")
+    ]
+    names = [_NO_SUCH_NAME.search(text) for text in said]
+    tests = 0
+    if runner not in (VITEST, NODE):
+        # Vitest shows an error once for every test it failed, and node every error; the
+        # others show some failures, such as a plain assert, with no error's name.
+        tests = len(set(failing_tests(runner, output)))
+    if not all(names) or len(names) < tests:
+        return frozenset()
+    return frozenset(name for match in names if match for name in match.groups() if name)
 
 
 def missing_expectations(expect: Sequence[str], output: str) -> list[str]:

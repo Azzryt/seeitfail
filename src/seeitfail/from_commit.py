@@ -99,6 +99,8 @@ class _Tests:
     names: tuple[str, ...]
     # Those the commit added or changed that are not in their file any more.
     gone: tuple[str, ...] = ()
+    # Every word of the test files: a name a test asks for by itself is its own business.
+    asks: frozenset[str] = frozenset()
 
 
 def build(
@@ -214,7 +216,20 @@ def _try(
         others = "only in tests the commit did not change"
         said = others if tried.verdict.failures else "but named no failing test"
         return Outcome(hunk.file, hunk.line, reason=f"the run failed, {said}: {tried.summary}")
+    # Code that names what is not there fails wherever a test reaches it, as code
+    # that does not compile would, and shows nothing of what the fix does.
+    taken = _words(hunk.old) ^ _words(hunk.new)
+    if tried.missing and tried.missing <= taken - tests.asks:
+        reason = (
+            f"undoing it alone leaves the code without {_few(sorted(tried.missing))}, "
+            "so the tests failed before the fix was in question"
+        )
+        return Outcome(hunk.file, hunk.line, reason=reason)
     return Outcome(hunk.file, hunk.line, mutation=tried.mutation)
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[\w$]+", text))
 
 
 def _few(names: Sequence[str]) -> str:
@@ -350,7 +365,8 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
         runners.NODE: ("node", "--test"),
     }[runner]
     cmd = (*(prefix if prefix is not None else default), *selected)
-    return _Tests(runner, cmd, cwd, () if whole else tuple(sorted(set(names))), tuple(gone))
+    asks = frozenset().union(*(_words(diff.now(root, item.path) or "") for item in files))
+    return _Tests(runner, cmd, cwd, () if whole else tuple(sorted(set(names))), tuple(gone), asks)
 
 
 def _still_there(root: pathlib.Path, change: Change, names: list[str], runner: str) -> list[str]:

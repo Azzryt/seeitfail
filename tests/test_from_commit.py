@@ -135,6 +135,37 @@ def test_a_fix_whose_undoing_stops_the_code_compiling_is_not_written(tmp_path):
     assert "does not compile" in result.outcomes[0].reason
 
 
+CAP = "def cap(amount, paid):\n    return min(amount, paid)\n"
+AROUND = "\n\n# Money goes back to whoever paid it.\n" + "FEES = ()\n" * 7 + "\n\n"
+
+
+def test_a_hunk_that_only_takes_a_name_away_is_not_written(tmp_path):
+    calls = "def refund(amount, paid):\n    return cap(amount, paid)\n"
+    root = repo(
+        tmp_path,
+        {"refunds.py": CAP + AROUND + calls, "tests/test_refunds.py": TEST + CAPPED},
+        before={"refunds.py": AROUND + CODE},
+    )
+
+    helper, call = build(root).outcomes
+
+    assert helper.reason == (
+        "undoing it alone leaves the code without cap, "
+        "so the tests failed before the fix was in question"
+    )
+    assert call.mutation
+
+
+def test_a_name_that_a_test_asks_for_itself_is_the_fix(tmp_path):
+    asks = "\n\ndef test_cap():\n    import refunds\n\n    assert refunds.cap(15, 10) == 10\n"
+    root = repo(
+        tmp_path,
+        {"refunds.py": CODE + "\n\n" + CAP, "tests/test_refunds.py": TEST + asks},
+    )
+
+    assert len(build(root).mutations) == 1
+
+
 def test_the_commits_tests_must_pass_with_the_fix(tmp_path):
     failing = "\n\ndef test_capped():\n    assert refund(15, 10) == 15\n"
     root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + failing})

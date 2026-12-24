@@ -30,6 +30,8 @@ class Trial:
     compiled: bool = True
     """False when the run says that the code did not compile, so that no test ran."""
     seconds: float = 0.0
+    missing: frozenset[str] = frozenset()
+    """The names its failing tests say are not there, when they say nothing else."""
 
 
 def attempt(
@@ -62,6 +64,7 @@ def attempt(
             runners.compile_error(runner, output) if runner else runners.any_compile_error(output)
         ),
         seconds=outcome.seconds,
+        missing=runners.missing_names(runner, output),
     )
 
 

@@ -396,8 +396,8 @@
     {
       "name": "a run that ended before its tests is told by its last line",
       "file": "src/seeitfail/runners.py",
-      "old": "    return error[1][:_MOST_SAID] if error else outcome.summary",
-      "new": "    return outcome.summary",
+      "old": "    if error:\n        return error[1]",
+      "new": "    if False:\n        return error[1]",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_failed_run_says_which_tests_failed_or_its_error"],
       "expect": ["FAILED tests/test_runners.py::test_a_failed_run_says_which_tests_failed_or_its_error"]
     },
@@ -420,10 +420,50 @@
     {
       "name": "a killed run is told by an error it printed before",
       "file": "src/seeitfail/runners.py",
-      "old": "    error = None if outcome.signal else _ERROR_LINE",
-      "new": "    error = _ERROR_LINE",
+      "old": "    if outcome.signal:\n        return outcome.summary\n",
+      "new": "",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_run_that_was_killed_says_so"],
       "expect": ["FAILED tests/test_runners.py::test_a_run_that_was_killed_says_so"]
+    },
+    {
+      "name": "a node test file that stopped in silence is told by its last line",
+      "file": "src/seeitfail/runners.py",
+      "old": "    return f\"{stopped[1]} ended before its tests did\" if stopped else outcome.summary",
+      "new": "    return outcome.summary",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_failed_run_says_which_tests_failed_or_its_error"],
+      "expect": ["FAILED tests/test_runners.py::test_a_failed_run_says_which_tests_failed_or_its_error"]
+    },
+    {
+      "name": "a missing name hides a failure without an error's name",
+      "file": "src/seeitfail/runners.py",
+      "old": "    if not all(names) or len(names) < tests:",
+      "new": "    if not all(names):",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"],
+      "expect": ["FAILED tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"]
+    },
+    {
+      "name": "a missing name hides an error of another kind",
+      "file": "src/seeitfail/runners.py",
+      "old": "    if not all(names) or len(names) < tests:",
+      "new": "    if len(names) < tests:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"],
+      "expect": ["FAILED tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"]
+    },
+    {
+      "name": "Vitest has to show an error for each test",
+      "file": "src/seeitfail/runners.py",
+      "old": "    if runner not in (VITEST, NODE):",
+      "new": "    if runner != NODE:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"],
+      "expect": ["FAILED tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"]
+    },
+    {
+      "name": "the test around a failing node test counts as an error",
+      "file": "src/seeitfail/runners.py",
+      "old": "        if not re.match(r\"\\d+ subtests? failed$\", match[\"tap\"] or \"\")\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"],
+      "expect": ["FAILED tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"]
     }
   ]
 }

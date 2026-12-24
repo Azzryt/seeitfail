@@ -166,6 +166,12 @@ def _ended(output: str, problem: str = "") -> process.Outcome:
             "  error: 'test failed'\n  ...\n# duration_ms 141.607616\n",
             "error: unknown option",
         ),
+        (
+            "node --test a.test.js",
+            "TAP version 13\nnot ok 1 - a.test.js\n  ---\n  error: 'test failed'\n  ...\n"
+            "# duration_ms 141.607616\n",
+            "a.test.js ended before its tests did",
+        ),
         ("make test", "building\nmake: *** [test] Error 2\n", "make: *** [test] Error 2"),
     ],
     ids=[
@@ -174,11 +180,72 @@ def _ended(output: str, problem: str = "") -> process.Outcome:
         "vitest",
         "an-error-before-the-tests",
         "a-node-file-that-stopped",
+        "a-node-file-that-stopped-in-silence",
         "neither",
     ],
 )
 def test_a_failed_run_says_which_tests_failed_or_its_error(cmd, output, said):
     assert runners.why(cmd, _ended(output)) == said
+
+
+PYTEST_NAME = "E       NameError: name 'cap' is not defined\n"
+FAILED = "FAILED tests/test_x.py::test_{} - x\n"
+
+
+@pytest.mark.parametrize(
+    ("runner", "output", "names"),
+    [
+        (runners.PYTEST, PYTEST_NAME + FAILED.format("a"), {"cap"}),
+        (
+            runners.PYTEST,
+            "E   AttributeError: 'Fee' object has no attribute '_late'\n" + FAILED.format("a"),
+            {"_late"},
+        ),
+        # A second test failed on a plain assert, whose line holds no error's name.
+        (
+            runners.PYTEST,
+            PYTEST_NAME + "E       assert 1 == 2\n" + FAILED.format("a") + FAILED.format("b"),
+            set(),
+        ),
+        (
+            runners.PYTEST,
+            PYTEST_NAME + "E       ValueError: no\n" + FAILED.format("a") + FAILED.format("b"),
+            set(),
+        ),
+        (
+            runners.VITEST,
+            " FAIL  a.test.ts > a\n FAIL  a.test.ts > b\nReferenceError: cap is not defined\n",
+            {"cap"},
+        ),
+        (runners.JEST, "  ● caps\n\n    TypeError: refunds.cap is not a function\n", {"cap"}),
+        (
+            runners.NODE,
+            "    not ok 1 - caps\n      error: 'cap is not defined'\n"
+            "not ok 1 - refunds\n  error: '1 subtest failed'\n",
+            {"cap"},
+        ),
+        (
+            runners.NODE,
+            "not ok 1 - caps\n  error: 'cap is not defined'\n"
+            "not ok 2 - part\n  error: |-\n    Expected values to be equal\n",
+            set(),
+        ),
+        (runners.JEST, "  ● caps\n\n    expect(received).toBe(expected)\n", set()),
+    ],
+    ids=[
+        "a-name",
+        "an-attribute",
+        "and-an-assert",
+        "and-another-error",
+        "vitest-once-for-all",
+        "jest-a-function",
+        "node",
+        "node-and-a-value",
+        "no-error",
+    ],
+)
+def test_the_names_a_failing_run_says_are_not_there(runner, output, names):
+    assert runners.missing_names(runner, output) == names
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows ends a program without a signal")
