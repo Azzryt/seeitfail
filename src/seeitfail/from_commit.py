@@ -203,7 +203,7 @@ def _try(
 ) -> Outcome:
     """Undo [hunk], run the commit's tests once, put the file back, and judge the run.
 
-    [shared] holds the names that more than one hunk of the fix brought or took.
+    [shared] holds the names on the changed lines of more than one hunk of the fix.
     """
     undone = Mutation(
         name=f"undo {short} in {hunk.file}, line {hunk.line}",
@@ -245,14 +245,14 @@ def _words(text: str) -> set[str]:
 
 
 def _shared(changes: Sequence[Change]) -> set[str]:
-    """The words that more than one hunk of the code in [changes] added or took away."""
+    """The words on the changed lines of more than one hunk of the code in [changes]."""
     hunks: collections.Counter[str] = collections.Counter()
     for change in changes:
         if diff.kind(change.path) != "code":
             continue
         before, after = (change.before or "").split("\n"), (change.after or "").split("\n")
         for i1, i2, j1, j2 in _groups(change):
-            hunks.update(_words("\n".join(before[i1:i2])) ^ _words("\n".join(after[j1:j2])))
+            hunks.update(_words("\n".join(before[i1:i2] + after[j1:j2])))
     return {word for word, count in hunks.items() if count > 1}
 
 

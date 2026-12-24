@@ -352,6 +352,14 @@
       "new": "    return set(hunks)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_name_whose_absence_was_the_bug_is_guarded"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_name_whose_absence_was_the_bug_is_guarded"]
+    },
+    {
+      "name": "a name another hunk goes on using is taken for the fix",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "            hunks.update(_words(\"\\n\".join(before[i1:i2] + after[j1:j2])))",
+      "new": "            hunks.update(_words(\"\\n\".join(before[i1:i2])) ^ _words(\"\\n\".join(after[j1:j2])))",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_name_another_hunk_goes_on_using_is_no_fix_of_its_own"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_name_another_hunk_goes_on_using_is_no_fix_of_its_own"]
     }
   ]
 }

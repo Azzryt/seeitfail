@@ -156,6 +156,25 @@ def test_a_hunk_that_only_takes_a_name_away_is_not_written(tmp_path):
     assert call.mutation
 
 
+def test_a_name_another_hunk_goes_on_using_is_no_fix_of_its_own(tmp_path):
+    root = repo(
+        tmp_path,
+        {
+            "refunds.py": f"from math import floor\n{AROUND}def whole(x):\n    return floor(x)\n",
+            "tests/test_whole.py": "import refunds\n\n\ndef test_whole():\n"
+            "    assert refunds.whole(1.5) == 1\n",
+        },
+        before={
+            "refunds.py": f"import math\n{AROUND}def whole(x):\n    return math.floor(x) + 1\n"
+        },
+    )
+
+    imports, fix = build(root).outcomes
+
+    assert imports.reason.startswith("undoing it alone leaves the code without floor")
+    assert fix.reason.startswith("undoing it alone leaves the code without math")
+
+
 def test_a_name_whose_absence_was_the_bug_is_guarded(tmp_path):
     code = "import math\n" + AROUND + "def refund(amount, paid):\n    return math.floor(amount)\n"
     root = repo(
