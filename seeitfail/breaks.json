@@ -12,16 +12,16 @@
     {
       "name": "an assertion or a class's header is broken",
       "file": "src/seeitfail/breaks.py",
-      "old": "        if _LEFT_ALONE.match(code) or",
-      "new": "        if False or",
+      "old": "        if number in self.types or _LEFT_ALONE.match(code):",
+      "new": "        if number in self.types:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"],
       "expect": ["FAILED tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"]
     },
     {
       "name": "a decorator's flag is broken",
       "file": "src/seeitfail/breaks.py",
-      "old": "(self.language is not _RUBY and _DECORATOR.match(code))",
-      "new": "False",
+      "old": "        if self.language is not _RUBY and _DECORATOR.match(code):",
+      "new": "        if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"],
       "expect": ["FAILED tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"]
     },
@@ -36,8 +36,8 @@
     {
       "name": "the in of a for is read as a comparison",
       "file": "src/seeitfail/breaks.py",
-      "old": "            if text == \"in\" and looping:",
-      "new": "            if False:",
+      "old": "        if looping and (text == \"in\" or",
+      "new": "        if False and (text == \"in\" or",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"],
       "expect": ["FAILED tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"]
     },
@@ -52,8 +52,8 @@
     {
       "name": "a Rust closure is read as an or",
       "file": "src/seeitfail/breaks.py",
-      "old": "    if tokens[index].text != \"||\" or index == 0:",
-      "new": "    if True:",
+      "old": "    if language in (_RUST, _RUBY):",
+      "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_rust_closure_is_no_or"],
       "expect": ["FAILED tests/test_breaks.py::test_a_rust_closure_is_no_or"]
     },
@@ -216,6 +216,182 @@
       "new": "        except (SyntaxError, ValueError):\n            return True",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_file_that_would_no_longer_parse_is_known_for_python_only"],
       "expect": ["FAILED tests/test_breaks.py::test_a_file_that_would_no_longer_parse_is_known_for_python_only"]
+    },
+    {
+      "name": "a type's bracket with nothing to compare is a comparison",
+      "file": "src/seeitfail/breaks.py",
+      "old": "    if tokens[at].text not in (\"<\", \">\"):\n        return False",
+      "new": "    if True:\n        return False",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"]
+    },
+    {
+      "name": "an operator that starts a line is a type's bracket",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        return after in _AFTER_TYPE or not _OPERAND.match(after)",
+      "new": "        return True",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_an_operator_that_starts_a_line_is_a_comparison"],
+      "expect": ["FAILED tests/test_breaks.py::test_an_operator_that_starts_a_line_is_a_comparison"]
+    },
+    {
+      "name": "a type is broken as code",
+      "file": "src/seeitfail/breaks.py",
+      "old": "    types = _type_lines(code) if _TYPED.search(path) else frozenset()",
+      "new": "    types = frozenset()",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_only_declares_a_type_is_left_alone"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_only_declares_a_type_is_left_alone"]
+    },
+    {
+      "name": "a declaration of a type ends at its first line",
+      "file": "src/seeitfail/breaks.py",
+      "old": "            goes_on = depth > 0 or _indent(line) > indent or _TYPE_GOES_ON.match(line)",
+      "new": "            goes_on = False",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_only_declares_a_type_is_left_alone"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_only_declares_a_type_is_left_alone"]
+    },
+    {
+      "name": "JavaScript is read as if it declared types",
+      "file": "src/seeitfail/breaks.py",
+      "old": "if _TYPED.search(path) else frozenset()",
+      "new": "if True else frozenset()",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_only_declares_a_type_is_left_alone"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_only_declares_a_type_is_left_alone"]
+    },
+    {
+      "name": "a choice between two types is one between two values",
+      "file": "src/seeitfail/breaks.py",
+      "old": "    if any(token.text == \"extends\" for token in tokens[first:at]):",
+      "new": "    if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_plain_condition_is_not_made_one"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_is_no_plain_condition_is_not_made_one"]
+    },
+    {
+      "name": "a block that gives a value is cut at its brace",
+      "file": "src/seeitfail/breaks.py",
+      "old": "\"case\", \",\", *_GIVES)",
+      "new": "\"case\", \",\")",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_plain_condition_is_not_made_one"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_is_no_plain_condition_is_not_made_one"]
+    },
+    {
+      "name": "a variable called guard is Swift's word",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        words += [\"guard\"] if self.language is _SWIFT else []",
+      "new": "        words += [\"guard\"]",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_plain_condition_is_not_made_one"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_is_no_plain_condition_is_not_made_one"]
+    },
+    {
+      "name": "a condition stops at its last word, not where it ends",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        end = len(code[: rest[stop].start if stop is not None else len(code)].rstrip())",
+      "new": "        end = rest[(stop or len(rest)) - 1].end",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"]
+    },
+    {
+      "name": "a method called or joins two conditions",
+      "file": "src/seeitfail/breaks.py",
+      "old": "    joins: tuple[str, ...] = (\"&&\", \"||\")",
+      "new": "    joins: tuple[str, ...] = (\"&&\", \"||\", \"and\", \"or\")",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_name_is_no_word_that_joins_two_conditions"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_name_is_no_word_that_joins_two_conditions"]
+    },
+    {
+      "name": "a member called like a keyword is the keyword",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if before and before.text in _NAMES and text",
+      "new": "        if False and text",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_member_named_like_a_keyword_ends_no_expression"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_member_named_like_a_keyword_ends_no_expression"]
+    },
+    {
+      "name": "a member of PHP or C ends an expression",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if text == \"->\" and language in (_PHP, _C):",
+      "new": "        if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_each_side_of_an_and_or_an_or_goes_in_turn"],
+      "expect": ["FAILED tests/test_breaks.py::test_each_side_of_an_and_or_an_or_goes_in_turn"]
+    },
+    {
+      "name": "what a closure takes goes with its first side",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if token.text == \"|\" and opened == token.depth:",
+      "new": "        if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_a_closure_takes_is_no_part_of_its_first_side"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_a_closure_takes_is_no_part_of_its_first_side"]
+    },
+    {
+      "name": "a closure on a line of its own is an or",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        before = code[: token.start].rstrip() or above.rstrip()",
+      "new": "        before = code[: token.start].rstrip() or \"x\"",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_rust_closure_is_no_or"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_rust_closure_is_no_or"]
+    },
+    {
+      "name": "an element is cut at its first attribute",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if self.language is _JAVASCRIPT and text.startswith(\"<\") and not text.endswith(\">\"):",
+      "new": "        if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_an_element_whose_attributes_look_like_settings_stays"],
+      "expect": ["FAILED tests/test_breaks.py::test_an_element_whose_attributes_look_like_settings_stays"]
+    },
+    {
+      "name": "what a case asks is turned round in Ruby",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if text == \"===\" and language is _RUBY:",
+      "new": "        if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"]
+    },
+    {
+      "name": "a pattern that starts a line is code",
+      "file": "src/seeitfail/breaks.py",
+      "old": "|(?<=return )|^[ \\t]*)\"",
+      "new": "|(?<=return ))\"",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_pattern_that_starts_a_line_is_no_code"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_pattern_that_starts_a_line_is_no_code"]
+    },
+    {
+      "name": "the end of an element starts a pattern",
+      "file": "src/seeitfail/breaks.py",
+      "old": "r\"/(?![*/>])(?:",
+      "new": "r\"/(?![*/])(?:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_pattern_that_starts_a_line_is_no_code"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_pattern_that_starts_a_line_is_no_code"]
+    },
+    {
+      "name": "a string indented less ends a statement",
+      "file": "src/seeitfail/breaks.py",
+      "old": "            nested = number in self.strings or _indent(line) > indent",
+      "new": "            nested = _indent(line) > indent",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_string_that_is_indented_less_ends_no_statement_and_no_block"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_string_that_is_indented_less_ends_no_statement_and_no_block"]
+    },
+    {
+      "name": "a string indented less ends a block",
+      "file": "src/seeitfail/breaks.py",
+      "old": "            depth = indent + 1 if below in self.strings else _indent(line)",
+      "new": "            depth = _indent(line)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_string_that_is_indented_less_ends_no_statement_and_no_block"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_string_that_is_indented_less_ends_no_statement_and_no_block"]
+    },
+    {
+      "name": "a string indented less opens a block",
+      "file": "src/seeitfail/breaks.py",
+      "old": "            if not line.strip() or above in self.strings or _indent(line) >= indent:",
+      "new": "            if not line.strip() or _indent(line) >= indent:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_string_that_is_indented_less_ends_no_statement_and_no_block"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_string_that_is_indented_less_ends_no_statement_and_no_block"]
+    },
+    {
+      "name": "a line of nothing but a type's bracket stops the search",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if not tokens:\n            return",
+      "new": "        if False:\n            return",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"]
     }
   ]
 }

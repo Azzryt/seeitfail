@@ -8,8 +8,11 @@ import hashlib
 import json
 import os
 import pathlib
+import signal
 import tempfile
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
+from types import FrameType
 from typing import BinaryIO
 
 # A copy of a file's original is named COPY_PREFIX, a random part, a hyphen
@@ -62,7 +65,18 @@ def applied(path: pathlib.Path, original: bytes, changed: bytes) -> Iterator[Non
     ``seeitfail restore``.  The run holds a lock on the record while the
     block lasts, which ends with the run however it ends, so a record nobody
     holds was left by a run that has stopped.
+
+    An interrupt ends the block, once.  One that comes while the file is being
+    changed or put back waits until that is done, and so does every one after
+    the first: Ctrl+C pressed twice must not leave the file broken.
     """
+    with _Interrupts() as interrupts:
+        yield from _applied(path, original, changed, interrupts)
+
+
+def _applied(
+    path: pathlib.Path, original: bytes, changed: bytes, interrupts: _Interrupts
+) -> Iterator[None]:
     with tempfile.NamedTemporaryFile(
         prefix=COPY_PREFIX, suffix=f"-{path.name}", delete=False
     ) as handle:
@@ -77,8 +91,10 @@ def applied(path: pathlib.Path, original: bytes, changed: bytes) -> Iterator[Non
         raise
     try:
         path.write_bytes(changed)
+        interrupts.let()
         yield
     finally:
+        interrupts.waiting = True
         problem = _restore(path, original, changed)
         if problem:
             held.close()
@@ -90,6 +106,48 @@ def applied(path: pathlib.Path, original: bytes, changed: bytes) -> Iterator[Non
         backup.unlink()
         held.close()
         record.unlink()
+
+
+class _Interrupts:
+    """Ctrl+C, and SIGTERM where it counts as one, kept waiting while [waiting] is true.
+
+    Only the main thread is ever interrupted, so nothing is done in another.
+    """
+
+    def __init__(self) -> None:
+        self.waiting = True
+        self._came: tuple[int, FrameType | None] | None = None
+        self._before: dict[int, Callable[[int, FrameType | None], object]] = {}
+
+    def __enter__(self) -> _Interrupts:
+        if threading.current_thread() is threading.main_thread():
+            for number in (signal.SIGINT, signal.SIGTERM):
+                before = signal.getsignal(number)
+                # One the system handles, or ignores, never reaches Python.
+                if callable(before):
+                    self._before[number] = before
+                    signal.signal(number, self._handle)
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, *rest: object) -> None:
+        for number, before in self._before.items():
+            signal.signal(number, before)
+        if self._came and kind is None:
+            self._before[self._came[0]](*self._came)
+
+    def let(self) -> None:
+        """Let an interrupt through from now on: at once, when one has come already."""
+        self.waiting = False
+        if self._came:
+            came, self._came = self._came, None
+            self._handle(*came)
+
+    def _handle(self, number: int, frame: FrameType | None) -> None:
+        if self.waiting:
+            self._came = (number, frame)
+            return
+        self.waiting = True
+        self._before[number](number, frame)
 
 
 def record_of(copy: pathlib.Path) -> pathlib.Path:

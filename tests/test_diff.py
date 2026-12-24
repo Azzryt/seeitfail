@@ -96,6 +96,12 @@ def test_a_commits_lines_are_found_where_they_are_now(tmp_path):
     assert diff.still_there(root, sha, "a.py", {1, 3, 4}) == {2, 5}
 
 
+def test_a_path_is_a_name_and_no_pattern(tmp_path):
+    root = repo(tmp_path, {"[id]/a.py": "one\n", "i/a.py": "one\n"})
+    commit(root, {"[id]/a.py": "one\ntwo\n", "i/a.py": "zero\nnil\nnought\none\nfive\n"}, "both")
+    assert changed(diff.of_commit(root, head(root))) == {"[id]/a.py": {2}, "i/a.py": {1, 2, 3, 5}}
+
+
 def test_a_file_that_is_not_text_is_told_apart(tmp_path):
     root = repo(tmp_path, {"a.bin": b"\xff\xfe\x00"})
     (root / "a.bin").write_bytes(b"\xff\xfe\x01")

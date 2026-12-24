@@ -108,7 +108,7 @@ def plan(root: pathlib.Path, commit: str | None = None, since: str | None = None
         if change.text and change.after is None:
             continue  # deleted: there is no line of it to break
         text = diff.now(root, change.path)
-        why = _left_alone(change, text)
+        why = _left_alone(root, change, text)
         if why or text is None:
             skipped.append(f"{change.path}: {why}")
             continue
@@ -125,8 +125,11 @@ def plan(root: pathlib.Path, commit: str | None = None, since: str | None = None
     return Plan(said, _named_apart([edit for _, edit in found]), skipped)
 
 
-def _left_alone(change: Change, text: str | None) -> str:
+def _left_alone(root: pathlib.Path, change: Change, text: str | None) -> str:
     """Why the file of [change] is not broken; empty when it is."""
+    if (root / change.path).is_symlink():
+        # What it leads to may be outside the repository, and no line of it is the change's.
+        return "a link to another file"
     if not change.text:
         return "not UTF-8 text"
     kind = diff.kind(change.path)

@@ -170,6 +170,24 @@ def test_tests_and_docs_and_files_it_cannot_read_are_left_alone(tmp_path):
     ]
 
 
+def test_a_link_is_left_alone(tmp_path):
+    # What it leads to may be outside the repository, where nothing is this change's to break.
+    root = repo(tmp_path, None)
+    outside = tmp_path / "outside.py"
+    outside.write_text(AFTER, encoding="utf-8")
+    try:
+        (root / "linked.py").symlink_to(outside)
+        (root / "gone.py").symlink_to(tmp_path / "nowhere.py")
+    except OSError:
+        pytest.skip("this machine makes no links")
+    plan = suggest.plan(root)
+    assert plan.edits == []
+    assert sorted(plan.skipped) == [
+        "gone.py: a link to another file",
+        "linked.py: a link to another file",
+    ]
+
+
 def test_a_commits_lines_are_broken_where_they_are_now(tmp_path):
     root = repo(tmp_path, None)
     commit(root, {"refunds.py": AFTER}, "refunds: approval and the cap")
@@ -430,6 +448,43 @@ def test_what_cannot_be_done_is_refused_before_anything_runs(tmp_path, capsys, a
 @pytest.mark.parametrize("command", ['pytest "tests', "  "])
 def test_a_command_that_is_none_is_refused(tmp_path, command):
     assert cli.main(["suggest", "--root", str(repo(tmp_path)), "--cmd", command]) == 2
+
+
+@pytest.mark.parametrize("command", ["make && pytest", "pytest | tail -1", "TZ=UTC pytest"])
+def test_a_command_that_needs_a_shell_is_refused_and_says_so(tmp_path, capsys, command):
+    root = repo(tmp_path)
+    assert cli.main(["suggest", "--root", str(root), "--cmd", command]) == 2
+    assert "runs one program, without a shell" in capsys.readouterr().err
+    assert runs(root) == 0
+
+
+def test_a_file_that_cannot_be_written_proves_nothing(tmp_path, capsys, monkeypatch):
+    root = repo(tmp_path)
+    written = pathlib.Path.write_bytes
+
+    def refused(path, data):
+        if path.name == "refunds.py" and b"False" in data:
+            raise PermissionError(13, "Permission denied")
+        return written(path, data)
+
+    monkeypatch.setattr(pathlib.Path, "write_bytes", refused)
+    only = ["--only", "never true"]
+    assert cli.main(["suggest", "--root", str(root), "--cmd", CMD, *only]) == 1
+    out, err = capsys.readouterr()
+    assert "never true: refunds.py could not be changed: Permission denied\n" in err
+    assert "0 of 2 edits caught, 0 missed, 2 proved nothing\n" in out
+    assert (root / "refunds.py").read_text(encoding="utf-8") == AFTER
+
+
+def test_a_first_run_that_takes_long_is_told_before_it_starts(tmp_path, capsys, monkeypatch):
+    root = repo(tmp_path)
+
+    def stopped(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("seeitfail.process.run", stopped)
+    assert cli.main(["suggest", "--root", str(root), "--cmd", CMD]) == 130
+    assert "runs once on the untouched code first\n" in capsys.readouterr().err
 
 
 def test_a_stopped_search_still_lists_what_it_found(tmp_path, capsys, monkeypatch):

@@ -6,7 +6,9 @@ import hashlib
 import json
 import os
 import pathlib
+import signal
 import tempfile
+import threading
 
 import pytest
 
@@ -55,6 +57,63 @@ def test_the_file_is_put_back_when_the_run_raises(tmp_path, temp_folder):
         assert path.read_bytes() == b"changed"
         raise KeyboardInterrupt
     assert path.read_bytes() == b"original"
+
+
+@pytest.mark.parametrize("when", ["b'changed'", "b'original'"])
+@pytest.mark.parametrize("already", [False, True])
+def test_an_interrupt_waits_while_the_file_is_changed_or_put_back(
+    tmp_path, temp_folder, monkeypatch, when, already
+):
+    # Ctrl+C pressed twice, or at the worst moment: between a file's opening,
+    # which empties it, and its writing.
+    path = tmp_path / "f.txt"
+    path.write_bytes(b"original")
+    write = pathlib.Path.write_bytes
+
+    def interrupted(target, data):
+        if repr(data) == when:
+            write(target, b"")
+            signal.raise_signal(signal.SIGINT)
+        return write(target, data)
+
+    monkeypatch.setattr(pathlib.Path, "write_bytes", interrupted)
+    before = signal.getsignal(signal.SIGINT)
+    with pytest.raises(KeyboardInterrupt), edit.applied(path, b"original", b"changed"):
+        if already:
+            signal.raise_signal(signal.SIGINT)
+    assert path.read_bytes() == b"original"
+    assert list(temp_folder.iterdir()) == []
+    assert signal.getsignal(signal.SIGINT) is before
+
+
+def test_only_the_first_interrupt_ends_the_run(tmp_path, temp_folder):
+    # The second would stop the clearing up the first began, such as ending the tests.
+    path = tmp_path / "f.txt"
+    path.write_bytes(b"original")
+    cleared = False
+    with pytest.raises(KeyboardInterrupt), edit.applied(path, b"original", b"changed"):
+        try:
+            signal.raise_signal(signal.SIGINT)
+        finally:
+            signal.raise_signal(signal.SIGINT)
+            cleared = True
+    assert cleared
+    assert path.read_bytes() == b"original"
+
+
+def test_a_file_is_changed_outside_the_main_thread_too(tmp_path, temp_folder):
+    path = tmp_path / "f.txt"
+    path.write_bytes(b"original")
+    seen = []
+
+    def change():
+        with edit.applied(path, b"original", b"changed"):
+            seen.append(path.read_bytes())
+
+    thread = threading.Thread(target=change)
+    thread.start()
+    thread.join()
+    assert (seen, path.read_bytes()) == ([b"changed"], b"original")
 
 
 def test_a_file_something_else_saved_during_the_run_is_left_as_it_is(tmp_path, temp_folder):

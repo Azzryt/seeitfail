@@ -94,7 +94,7 @@ _COMPILE_ERROR = {
     NODE: re.compile(r"^(?:# )?Node\.js v\d", re.M),
     GRADLE: re.compile(r"> Task \S*:compile\S* FAILED|Execution failed for task '\S*:compile\S*'"),
     GO: re.compile(r"\[(?:build|setup) failed\]"),
-    PYTEST: re.compile(r"ERROR collecting "),
+    PYTEST: re.compile(r"ERROR collecting |^ImportError while loading conftest", re.M),
     UNITTEST: re.compile(r"^ImportError: Failed to import test module:", re.MULTILINE),
     JEST: re.compile(r"Test suite failed to run"),
     VITEST: re.compile(

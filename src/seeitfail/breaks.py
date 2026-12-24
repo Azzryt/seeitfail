@@ -70,6 +70,8 @@ class _Language:
     truth: tuple[str, str] = ("false", "true")
     uses_all: bool = False
     """Whether a variable nothing uses is an error, so that an edit has to go on using it."""
+    joins: tuple[str, ...] = ("&&", "||")
+    """What joins two conditions.  Where a word does not, ``or`` is a name, as in ``a.or(b)``."""
 
 
 _SLASHES = r"//[^\n]*|/\*.*?(?:\*/|\Z)"
@@ -84,8 +86,8 @@ _HEREDOC = r"<<[<~-]?(?P<q>['\"]?)(?P<end>[A-Z_]\w*)(?P=q)[^\n]*\n.*?(?:\n\s*(?P
 _TEMPLATE = r"`(?:\\.|\$\{(?:[^`{}]|`(?:\\.|[^`\\])*`|\{[^`{}]*\})*\}|[^`\\])*(?:`|\Z)"
 # A slash starts a pattern, not a division, where a value may start.
 _JS_PATTERN = (
-    r"(?:(?<=[(,=:\[!&|?{};])|(?<=[(,=:\[!&|?{};] )|(?<=return ))"
-    r"/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/"
+    r"(?:(?<=[(,=:\[!&|?{};])|(?<=[(,=:\[!&|?{};] )|(?<=return )|^[ \t]*)"
+    r"/(?![*/>])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/"
 )
 
 
@@ -99,18 +101,22 @@ _PYTHON = _Language(
     exits="return|raise|continue",
     nothing="None",
     truth=("False", "True"),
+    joins=("and", "or"),
 )
 _RUBY = _Language(
     _non_code(r"#[^\n]*|^=begin\b.*?^=end\b", _HEREDOC, _DOUBLE, _SINGLE),
     condition="",
     exits="return|raise|next",
     nothing="nil",
+    joins=("&&", "||", "and", "or"),
 )
 _JAVASCRIPT = _Language(
     _non_code(_SLASHES, _TEMPLATE, _DOUBLE, _SINGLE, _JS_PATTERN), nothing="null"
 )
 _PHP = _Language(
-    _non_code(rf"{_SLASHES}|#(?!\[)[^\n]*", _HEREDOC, _DOUBLE, _SINGLE), nothing="null"
+    _non_code(rf"{_SLASHES}|#(?!\[)[^\n]*", _HEREDOC, _DOUBLE, _SINGLE),
+    nothing="null",
+    joins=("&&", "||", "and", "or"),
 )
 # int refund(int amount) {   and   fun refund(amount: Int): Int {
 _TYPE_BEFORE, _TYPE_AFTER = r"(\S+)\s+\w+\s*\(", r"\)\s*:\s*([^{=]+?)\s*\{$"
@@ -191,10 +197,27 @@ _AND, _OR = ("and", "&&"), ("or", "||")
 _JOINS = (*_AND, *_OR)
 _TRUTH = {"True": "False", "False": "True", "true": "false", "false": "true"}
 # What an expression starts after and ends before, on its own level of brackets.
+_STOP = "\0"
 _EDGE = re.compile(
-    r"=|:=|=>|->|[,;:?]|return|raise|throw|yield|if|elif|elsif|elseif|unless|else|while|until|for"
+    rf"{_STOP}|=|:=|=>|->|[,;:?]|return|raise|throw|yield|if|elif|elsif|elseif|unless|else|while|until|for"
     r"|guard|then|do|lambda|case|when"
 )
+# What makes the word after it a name: a member's, or that of a function being defined.
+_NAMES = (".", "?.", "::", "def", "fn", "func", "fun", "function")
+# What cannot come after a comparison: a type's bracket stands before it, as in "Array< T > = x".
+_AFTER_TYPE = ("=", "{", "}", ")", "]", ",", ";", ">", "extends", "implements", "where", "for")
+# What an operator at the start of a line may stand before; a "> (" there ends a type.
+_OPERAND = re.compile(r'[\w$"]')
+# What the bars of a Rust closure or a Ruby block stand after, on their line or the one above.
+_CLOSURE = re.compile(r"(?:^|[(\[{,;=]|=>|&&|\|\||\b(?:return|move|do))\s*$")
+# What a block that gives a value starts with, so that the "{" after it opens no branch.
+_GIVES = ("unsafe", "const", "match", "loop", "async", "func", "do", "try")
+# What starts the declaration of a type in TypeScript, and what goes on with it on a later line.
+_TYPE = re.compile(
+    r"\s*(?:export\s+)?(?:declare\s+)?(?:type\s+[\w$]+\s*(?:[=<]|$)|interface\s+[\w$]|declare\b)"
+)
+_TYPED = re.compile(r"\.[cm]?tsx?$", re.I)
+_TYPE_GOES_ON = re.compile(r"\s*[>|&=?:)\]}]")
 
 # Lines whose edits say nothing about the tests: what the code asserts of
 # itself, a preprocessor's line or an attribute, the header of a class, whose
@@ -202,7 +225,7 @@ _EDGE = re.compile(
 # checker.
 _LEFT_ALONE = re.compile(
     r"\s*(?:(?:debug_)?assert\w*\b|#|(?:\w+\s+)*?(?:class|interface|struct)\s+\w"
-    r"|if\s+(?:__name__\b|(?:\w+\.)?TYPE_CHECKING\b))"
+    r"|if\s+(?:__name__\b|(?:\w+\.)?TYPE_CHECKING\b|\(dart\.library\.))"
 )
 _DECORATOR = re.compile(r"\s*@")
 # What the tools that write code put at its top, so that nobody edits it by hand.
@@ -249,12 +272,37 @@ def find(path: str, text: str, lines: Collection[int]) -> list[Break]:
     """The edits that break [lines], counted from 0, of the file at [path], which holds [text]."""
     language = _LANGUAGES[pathlib.PurePosixPath(path).suffix.lower()]
     code = _code(text, language).split("\n")
-    source = _Source(text.split("\n"), code, language, frozenset(lines))
+    types = _type_lines(code) if _TYPED.search(path) else frozenset()
+    strings = _string_lines(text, language)
+    source = _Source(text.split("\n"), code, language, frozenset(lines), types, strings)
     found: list[Break] = []
     for number in sorted(lines):
         if number < len(code) and code[number].strip():
             found += source.breaks(number)
     return found
+
+
+def _type_lines(code: list[str]) -> frozenset[int]:
+    """The lines of TypeScript's ``type``, ``interface`` and ``declare`` declarations."""
+    found: set[int] = set()
+    number = 0
+    while number < len(code):
+        if not _TYPE.match(code[number]):
+            number += 1
+            continue
+        indent, depth = _indent(code[number]), 0
+        first = number
+        while number < len(code):
+            line = code[number]
+            goes_on = depth > 0 or _indent(line) > indent or _TYPE_GOES_ON.match(line)
+            if number > first and line.strip() and not goes_on:
+                break
+            found.add(number)
+            depth += len(re.findall(r"[(\[{]", line)) - len(re.findall(r"[)\]}]", line))
+            number += 1
+            if depth <= 0 and line.rstrip().endswith(";"):
+                break
+    return frozenset(found)
 
 
 def parses(path: str, text: str) -> bool:
@@ -274,6 +322,17 @@ def parses(path: str, text: str) -> bool:
     return True
 
 
+def _string_lines(text: str, language: _Language) -> frozenset[int]:
+    """The lines of [text] that start inside a string over several lines."""
+    found: set[int] = set()
+    line = at = 0
+    for match in language.non_code.finditer(text):
+        line, at = line + text.count("\n", at, match.start()), match.start()
+        if match.lastgroup != "comment":
+            found.update(range(line + 1, line + 1 + match[0].count("\n")))
+    return frozenset(found)
+
+
 def _code(text: str, language: _Language) -> str:
     """[text] with its comments blanked out and its strings made of quotes only.
 
@@ -282,7 +341,9 @@ def _code(text: str, language: _Language) -> str:
     """
 
     def blank(match: re.Match[str]) -> str:
-        return re.sub(r"[^\n]", " " if match.lastgroup == "comment" else '"', match[0])
+        text = match[0].lstrip(" \t")
+        beside = match[0][: len(match[0]) - len(text)]
+        return beside + re.sub(r"[^\n]", " " if match.lastgroup == "comment" else '"', text)
 
     return language.non_code.sub(blank, text)
 
@@ -296,13 +357,14 @@ class _Token:
     """How many brackets are open around it, of those on its line."""
 
 
-def _tokens(code: str, language: _Language) -> list[_Token]:
-    """The words, operators and brackets of a line of [code].
+def _tokens(code: str, language: _Language, above: str = "") -> list[_Token]:
+    """The words, operators and brackets of a line of [code], with the line [above] it.
 
     A ``<`` or ``>`` with no space beside it is a type's bracket, not a
-    comparison, and is left out.  So is the ``in`` of Python's ``for``, and
-    what ``in`` and ``is`` mean elsewhere.  ``not in`` and ``is not`` are one
-    word each.
+    comparison, and is left out; so is one with nothing on a side to compare.
+    So is what ``in`` and ``is`` mean outside Python.  ``not in`` and
+    ``is not`` are one word each.  An expression stops at the ``in`` of a
+    ``for`` and at what a Rust closure takes.
     """
     tokens: list[_Token] = []
     depth = 0
@@ -314,14 +376,19 @@ def _tokens(code: str, language: _Language) -> list[_Token]:
         beside = (code[: match.start()][-1:] or " ") + (code[match.end() :][:1] or " ")
         if text in ("<", ">", "&&", "||", "?") and beside.strip():
             continue
-        if text in ("in", "is"):
-            if language is not _PYTHON:
-                continue
-            if text == "in" and looping:
-                looping -= 1
-                continue
-        looping += text == "for"
+        if text == "===" and language is _RUBY:
+            continue  # what a case asks, which has no opposite
         before = tokens[-1] if tokens else None
+        if text == "->" and language in (_PHP, _C):
+            text = "."  # a member's there, not what a function gives
+        if before and before.text in _NAMES and text != "operator" and re.match(r"[A-Za-z_]", text):
+            text = "x"
+        if looping and (text == "in" or (text == "of" and language is _JAVASCRIPT)):
+            looping -= 1
+            text = _STOP
+        elif text in ("in", "is") and language is not _PYTHON:
+            continue
+        looping += text == "for"
         if before and before.text == "operator":
             continue  # C++ names a function so
         if before and (before.text, text) in (("not", "in"), ("is", "not")):
@@ -330,7 +397,39 @@ def _tokens(code: str, language: _Language) -> list[_Token]:
             tokens.append(_Token(text, match.start(), match.end(), depth))
         if text in ("(", "[", "{"):
             depth += 1
-    return tokens
+    if language in (_RUST, _RUBY):
+        tokens = _closures(tokens, code, above)
+    return [token for at, token in enumerate(tokens) if not _is_bracket(tokens, at)]
+
+
+def _is_bracket(tokens: list[_Token], at: int) -> bool:
+    """Whether the ``<`` or ``>`` at [at] is a type's bracket, by what stands beside it."""
+    if tokens[at].text not in ("<", ">"):
+        return False
+    after = tokens[at + 1].text if at + 1 < len(tokens) else ""
+    if at == 0:
+        return after in _AFTER_TYPE or not _OPERAND.match(after)
+    return after in _AFTER_TYPE
+
+
+def _closures(tokens: list[_Token], code: str, above: str) -> list[_Token]:
+    """[tokens] of a line of Rust or Ruby, with an edge in place of the bar that ends what a
+    closure or a block takes, and of the two bars of one that takes nothing."""
+    result = list(tokens)
+    opened = None
+    for at, token in enumerate(tokens):
+        if token.text not in ("|", "||"):
+            continue
+        before = code[: token.start].rstrip() or above.rstrip()
+        if token.text == "|" and opened == token.depth:
+            result[at] = dataclasses.replace(token, text=_STOP)
+            opened = None
+        elif opened is None and _CLOSURE.search(before):
+            if token.text == "||":
+                result[at] = dataclasses.replace(token, text=_STOP)
+            else:
+                opened = token.depth
+    return result
 
 
 @dataclass(frozen=True)
@@ -353,13 +452,26 @@ class _Source:
     code: list[str]
     language: _Language
     changed: frozenset[int]
+    types: frozenset[int] = frozenset()
+    """The lines that only declare a type: no run of the code reads them."""
+    strings: frozenset[int] = frozenset()
+    """The lines that start inside a string: how far they are indented says nothing."""
+
+    def _read(self, number: int) -> list[_Token]:
+        """The tokens of line [number]."""
+        above = next((self.code[n] for n in range(number - 1, -1, -1) if self.code[n].strip()), "")
+        return _tokens(self.code[number], self.language, above)
 
     def breaks(self, number: int) -> Iterator[Break]:
         """Every edit of line [number]."""
         code = self.code[number]
-        if _LEFT_ALONE.match(code) or (self.language is not _RUBY and _DECORATOR.match(code)):
+        if number in self.types or _LEFT_ALONE.match(code):
             return
-        tokens = _tokens(code, self.language)
+        if self.language is not _RUBY and _DECORATOR.match(code):
+            return
+        tokens = self._read(number)
+        if not tokens:
+            return  # nothing but a type's bracket
         conditions = self._conditions(number, tokens)
         for condition in conditions:
             yield from self._decided(number, condition)
@@ -397,13 +509,15 @@ class _Source:
 
     def _conditions(self, number: int, tokens: list[_Token]) -> list[_Condition]:
         """The conditions that start and end on line [number]."""
-        words = ("if", "elif", "elsif", "elseif", "unless", "guard", "while")
+        words = ["if", "elif", "elsif", "elseif", "while"]
+        words += ["unless"] if self.language is _RUBY else []
+        words += ["guard"] if self.language is _SWIFT else []
         found = []
         for at, token in enumerate(tokens):
             if token.text in words:
                 condition = self._after_word(number, tokens, at)
             elif token.text == "?":
-                condition = _before_choice(tokens, at)
+                condition = _before_choice(tokens, at, self.code[number])
             else:
                 continue
             if condition:
@@ -435,6 +549,9 @@ class _Source:
             None,
         )
         after = rest[stop].text if stop is not None else ""
+        # Up to where it stops, not to its last token: the end of a type is none.
+        code = self.code[number]
+        end = len(code[: rest[stop].start if stop is not None else len(code)].rstrip())
         if stop is None:
             # Ruby's ends with its line.  Python's may, inside brackets opened above it.
             opened = sum(t.text in ("(", "[", "{") for t in rest)
@@ -442,7 +559,7 @@ class _Source:
                 return None
             stop = len(rest)
             after = self._next_word(number)
-            if after in _JOINS:
+            if after in self.language.joins:
                 return None
         inner = rest[:stop]
         if ends == "{":
@@ -452,7 +569,7 @@ class _Source:
                 if token.text == ";" and token.depth == depth:
                     inner = inner[index + 1 :]
                     break
-            apart = ("let", "var", "case", ",")
+            apart = ("let", "var", "case", ",", *_GIVES)
             if any(token.depth == depth and token.text in apart for token in inner):
                 return None
         if not inner or (word == "while" and len(inner) == 1 and inner[0].text in _TRUTH):
@@ -464,7 +581,7 @@ class _Source:
             decides = "choice" if after == "else" else "filter"
         elif ends in ("(", "{") and not heads:
             decides = "choice"
-        return _Condition(inner[0].start, inner[-1].end, decides, word in ("unless", "guard"))
+        return _Condition(inner[0].start, end, decides, word in ("unless", "guard"))
 
     def _next_word(self, number: int) -> str:
         """The first word or sign of the next line of code below line [number]."""
@@ -586,7 +703,7 @@ class _Source:
 
     def _heads(self, number: int) -> bool:
         """Whether line [number] opens a block with a condition that ends on that line."""
-        conditions = self._conditions(number, _tokens(self.code[number], self.language))
+        conditions = self._conditions(number, self._read(number))
         return any(condition.decides == "block" for condition in conditions)
 
     def _values(self, number: int, tokens: list[_Token]) -> list[str]:
@@ -672,7 +789,7 @@ class _Source:
         if any(text in ("?", "if", "lambda", ",", "=>", "{") for text in top):
             return None
         # Where any value can stand for true, "a or b" may give back either.
-        strict = not self.language.nothing and any(text in _JOINS for text in top)
+        strict = not self.language.nothing and any(text in self.language.joins for text in top)
         if strict or top[0] in ("not", "!") or any(text in _TURNED for text in top):
             return value[0].start, value[-1].end
         return None
@@ -686,13 +803,13 @@ class _Source:
             return  # Rust takes a value apart in one side, and the others may use what it holds
         done: set[int] = set()
         for at, token in enumerate(tokens):
-            if at in done or not _joins(tokens, at):
+            if at in done or token.text not in self.language.joins:
                 continue
             first, last = self._reach(tokens, at, -1), self._reach(tokens, at, 1)
             joins = [
                 index
                 for index in range(first, last + 1)
-                if tokens[index].depth == token.depth and _joins(tokens, index)
+                if tokens[index].depth == token.depth and tokens[index].text in self.language.joins
             ]
             done.update(joins)
             breaks = []
@@ -716,6 +833,8 @@ class _Source:
         text = line[start:end]
         if any(code[start:end].count(a) != code[start:end].count(b) for a, b in ("()", "[]", "{}")):
             return  # it goes on over other lines
+        if self.language is _JAVASCRIPT and text.startswith("<") and not text.endswith(">"):
+            return  # an element, whose attributes look like settings of a variable
         # An "and" ties closer than an "or".
         tie = (
             after
@@ -759,7 +878,8 @@ class _Source:
             line = self.code[number]
             if not line.strip():
                 continue
-            if number > first and depth <= 0 and _indent(line) <= indent:
+            nested = number in self.strings or _indent(line) > indent
+            if number > first and depth <= 0 and not nested:
                 break
             depth += len(re.findall(r"[(\[{]", line)) - len(re.findall(r"[)\]}]", line))
             last = number
@@ -774,7 +894,7 @@ class _Source:
             line = self.code[below]
             if not line.strip():
                 continue
-            depth = _indent(line)
+            depth = indent + 1 if below in self.strings else _indent(line)
             if depth == indent and _OTHERWISE.match(line.strip()):
                 otherwise = True
             elif depth < indent or (depth == indent and line.strip()[0] not in "{})]"):
@@ -798,7 +918,7 @@ class _Source:
         closes = None
         for above in range(number - 1, -1, -1):
             line = self.code[above]
-            if not line.strip() or _indent(line) >= indent:
+            if not line.strip() or above in self.strings or _indent(line) >= indent:
                 continue
             closes = above if closes is None else closes
             text = line.strip()
@@ -816,30 +936,25 @@ def _on_line(
     return Break(number, number, new.rstrip(), weight, what, means, (number, number), span)
 
 
-def _before_choice(tokens: list[_Token], at: int) -> _Condition | None:
-    """The condition before the ``?`` at [at], when its two values are on the line too."""
+def _before_choice(tokens: list[_Token], at: int, code: str) -> _Condition | None:
+    """The condition before the ``?`` at [at], when its two values are on the line too.
+
+    None for a choice between two types, as in TypeScript's ``A extends B ? C : D``.
+    """
     depth = tokens[at].depth
     first = at
     while first and not _is_edge(tokens[first - 1], depth):
         first -= 1
     if first == at or not any(t.text == ":" and t.depth == depth for t in tokens[at + 1 :]):
         return None
-    return _Condition(tokens[first].start, tokens[at - 1].end, "choice")
+    if any(token.text == "extends" for token in tokens[first:at]):
+        return None
+    return _Condition(tokens[first].start, len(code[: tokens[at].start].rstrip()), "choice")
 
 
 def _is_edge(token: _Token, depth: int) -> bool:
     """Whether an expression [depth] brackets deep ends at [token]."""
     return token.depth < depth or (token.depth == depth and bool(_EDGE.fullmatch(token.text)))
-
-
-def _joins(tokens: list[_Token], index: int) -> bool:
-    """Whether the token at [index] joins two values, as the ``||`` of a Rust closure does not."""
-    if tokens[index].text not in _JOINS:
-        return False
-    if tokens[index].text != "||" or index == 0:
-        return True
-    before = tokens[index - 1].text
-    return re.match(r"[\w$)\]\"]", before[-1]) is not None and before not in ("move", "return")
 
 
 def _indent(line: str) -> int:

@@ -104,6 +104,8 @@ def test_a_condition_over_several_lines_is_known_by_its_exit():
         ("a.py", "elif (m := match(x)):", "elif (m := match(x)) and False:", None),
         ("a.js", "if ((m = match(x))) {", "if ((m = match(x)) && false) {", None),
         ("a.py", "elif same(a, strict=True):", "elif False:", None),
+        # The end of a type is the condition's as well.
+        ("a.dart", "if (this is Keys<T>) {", "if (false) {", "if (true) {"),
     ],
 )
 def test_a_condition_is_made_never_true_and_always_true(name, line, never, always):
@@ -138,6 +140,12 @@ def test_what_happens_unless_a_condition_holds_is_turned_the_other_way():
         ("a.py", "if foo(a,"),
         ("a.js", "if (a &&"),
         ("a.js", "const x = { if: a(b) };"),
+        ("a.rs", "if unsafe { (*shared).is_unique() } {"),
+        ("a.rs", "let base = if length == unsafe { self.capacity() } {"),
+        ("a.rs", "let mut guard = DropGuard {"),
+        ("a.ts", "type A<T> = T extends B ? C : D;"),
+        ("a.ts", "  [k in keyof T]: undefined extends T[k] ? never : k;"),
+        ("a.dart", "    if (dart.library.js_interop) 'web.dart';"),
     ],
 )
 def test_what_is_no_plain_condition_is_not_made_one(name, line):
@@ -222,6 +230,11 @@ def test_a_question_mark_that_makes_no_choice_is_left_alone():
         # A line that starts or ends with the word loses the side it holds.
         ("a.py", "        and b):", {"without b": "):"}),
         ("a.js", "    a &&", {"without a": ""}),
+        # A member is no part to cut at.
+        ("a.php", "$x = $this->a && $b;", {"without $this->a": "$x = $b;"}),
+        ("a.c", "x = p->a && b;", {"without p->a": "x = b;"}),
+        ("a.py", "for x in a or b:", {"without a": "for x in b:"}),
+        ("a.js", "for (const x of a || b) {", {"without b": "for (const x of a) {"}),
     ],
 )
 def test_each_side_of_an_and_or_an_or_goes_in_turn(name, line, expected):
@@ -231,6 +244,10 @@ def test_each_side_of_an_and_or_an_or_goes_in_turn(name, line, expected):
 
 def test_a_side_that_goes_on_over_the_next_line_is_left_alone():
     assert of_line("a.js", "const x = a && b(") == {"without a": "const x = b("}
+
+
+def test_an_element_whose_attributes_look_like_settings_stays():
+    assert set(of_line("a.jsx", '{big && <b id="x">y</b>}')) == {"without big"}
 
 
 def test_a_side_that_takes_a_value_apart_stays_and_so_do_those_beside_it():
@@ -245,6 +262,40 @@ def test_the_word_of_a_case_is_no_part_of_its_first_side():
 
 def test_a_rust_closure_is_no_or():
     assert of_line("a.rs", "let x = y.or_else(|| None).map(move || 3);") == {}
+    # Nor is one on a line of its own, though an "or" may start a line too.
+    assert edits("a.rs", "x.get(\n    || y(),\n)\n", 2) == {}
+    assert "without y()" in edits("a.rs", "let z = x\n    || y();\n", 2)
+
+
+@pytest.mark.parametrize(
+    ("name", "line", "expected"),
+    [
+        ("a.rs", "x.retain(|a, b| a > 1 && b);", "x.retain(|a, b| b);"),
+        ("a.rs", "x.any(|| a > 1 && b);", "x.any(|| b);"),
+        ("a.rb", "x.any? { |a, b| a > 1 && b }", "x.any? { |a, b| b }"),
+    ],
+)
+def test_what_a_closure_takes_is_no_part_of_its_first_side(name, line, expected):
+    assert of_line(name, line)["without a > 1"] == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "line"),
+    [
+        ("a.rs", "let mine = self.wanted.or(theirs);"),
+        ("a.rs", "    .or(theirs)"),
+        ("a.rs", "pub fn or(self, other: Self) -> Self {"),
+        ("a.ts", "this.and = this.and.bind(this);"),
+        ("a.jsx", "    this or that, here and there"),
+        ("a.rb", "User.where(a).or(User.where(b))"),
+    ],
+)
+def test_a_name_is_no_word_that_joins_two_conditions(name, line):
+    assert of_line(name, line) == {}
+
+
+def test_a_member_named_like_a_keyword_ends_no_expression():
+    assert "without 1 + a.then" in of_line("a.js", "const x = 1 + a.then && b;")
 
 
 @pytest.mark.parametrize(
@@ -352,6 +403,12 @@ def test_true_and_false_change_places():
         ("a.cs", 'var x = @"a ""b"" > c";'),
         ("a.rb", "class Refund < Base"),
         ("a.java", "/* a > b */ private List<List<String>> x;"),
+        ("a.tsx", "      >"),
+        ("a.ts", "> extends Base<A> {"),
+        ("a.ts", "> = Params<A>"),
+        ("a.rs", "    > {"),
+        ("a.ts", "const x: Array< number > = [];"),
+        ("a.rb", "Refund === x"),
     ],
 )
 def test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone(name, line):
@@ -362,6 +419,44 @@ def test_a_string_or_a_comment_over_several_lines_is_left_alone():
     assert edits("a.py", '"""One.\n\nif a > b: True\n"""\nx = 1\n') == {}
     assert edits("a.js", "/*\n a > b\n*/\nx();\n") == {}
     assert edits("a.rb", "x = <<~EOT\n  a if b > c\nEOT\ny\n") == {}
+
+
+def test_an_operator_that_starts_a_line_is_a_comparison():
+    assert "> becomes >=" in of_line("a.py", "    > limit")
+    assert "> becomes >=" in of_line("a.rs", "    > 3")
+
+
+def test_what_only_declares_a_type_is_left_alone():
+    # Nothing in it is there when the tests run.
+    text = (
+        "export type Known<\n  A,\n> = A extends B\n  ? { strict: true }\n  : false;\n"
+        "interface C {\n  late: false;\n}\n"
+        "const late = days > 30;\n"
+    )
+    assert {item.first for item in breaks.find("a.ts", text, set(range(9)))} == {8}
+    bare = "type A = true\n\nconst late = true\n"
+    assert {item.first for item in breaks.find("a.mts", bare, {0, 1, 2})} == {2}
+    # JavaScript has no such declarations.
+    assert breaks.find("a.js", "declare(true);\n", {0})
+
+
+def test_a_pattern_that_starts_a_line_is_no_code():
+    text = "return x.match(\n  /^(a)=(\\[[^\\]]+\\]|[^:]+)$/,\n) || b;\nc();\n"
+    (value, *_) = breaks.find("a.js", text, {0})
+    assert (value.first, value.last) == (0, 2)
+    # The end of an element is no start of one.
+    assert "the condition is never true" in of_line("a.jsx", "{a ? <A x={y} /> : c}</p>")
+
+
+def test_a_string_that_is_indented_less_ends_no_statement_and_no_block():
+    text = 'if a:\n    x = """\none\n"""\n    raise B("""\ntwo\n""")\nc()\n'
+    never, _ = breaks.find("a.py", text, {0})
+    assert never.settles == set(range(7))
+    (gone,) = breaks.find("a.py", text, {4})
+    assert (gone.first, gone.last, gone.shown) == (4, 6, (0, 6))
+    template = "function f() {\n  return `\none (\n`;\n}\n"
+    (value,) = breaks.find("a.js", template, {1})
+    assert (value.last, value.new) == (3, '  return "x";')
 
 
 def test_only_the_given_lines_are_broken():

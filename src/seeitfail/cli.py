@@ -11,6 +11,7 @@ import argparse
 import collections
 import dataclasses
 import pathlib
+import re
 import sys
 from collections.abc import Sequence
 
@@ -33,6 +34,9 @@ from seeitfail import (
 from seeitfail.diff import ChangeError
 from seeitfail.edit import RestoreError
 from seeitfail.spec import Mutation, Spec, SpecError
+
+# What only a shell understands, as a word of its own.
+_SHELL = frozenset({"&&", "||", "|", ";", ">", ">>", "<", "2>&1"})
 
 
 class UsageError(Exception):
@@ -474,6 +478,11 @@ def _command(text: str) -> list[str]:
         raise UsageError("--cmd has a quote that is never closed") from None
     if not words:
         raise UsageError("--cmd is empty")
+    if re.match(r"\w+=", words[0]) or not _SHELL.isdisjoint(words):
+        raise UsageError(
+            "--cmd runs one program, without a shell: put a command line with &&, a pipe or a "
+            "variable in a script, or in quotes after sh -c"
+        )
     return words
 
 
@@ -522,6 +531,7 @@ def _suggest(args: argparse.Namespace) -> int:
 
     found: list[suggest.Tried] = []
     with process.interrupted_by_sigterm():
+        say(f"{shown} runs once on the untouched code first")
         clean = process.run(cmd, root / cwd)
         if clean.code != 0:
             raise ChangeError(

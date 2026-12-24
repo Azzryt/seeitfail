@@ -296,6 +296,38 @@
       "new": "    if False:\n        print(f\"{_count(left, 'more edit')} not tried",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_the_limit_takes_the_most_telling_edits_and_says_what_it_left"],
       "expect": ["FAILED tests/test_suggest.py::test_the_limit_takes_the_most_telling_edits_and_says_what_it_left"]
+    },
+    {
+      "name": "a link's file is broken, wherever it is",
+      "file": "src/seeitfail/suggest.py",
+      "old": "    if (root / change.path).is_symlink():",
+      "new": "    if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_link_is_left_alone"],
+      "expect": ["FAILED tests/test_suggest.py::test_a_link_is_left_alone"]
+    },
+    {
+      "name": "a command line for a shell is run as one program",
+      "file": "src/seeitfail/cli.py",
+      "old": "    if re.match(r\"\\w+=\", words[0]) or not _SHELL.isdisjoint(words):",
+      "new": "    if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_command_that_needs_a_shell_is_refused_and_says_so"],
+      "expect": ["FAILED tests/test_suggest.py::test_a_command_that_needs_a_shell_is_refused_and_says_so"]
+    },
+    {
+      "name": "a first run that hangs looks like nothing",
+      "file": "src/seeitfail/cli.py",
+      "old": "        say(f\"{shown} runs once on the untouched code first\")\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_first_run_that_takes_long_is_told_before_it_starts"],
+      "expect": ["FAILED tests/test_suggest.py::test_a_first_run_that_takes_long_is_told_before_it_starts"]
+    },
+    {
+      "name": "a file that cannot be written ends the whole run",
+      "file": "src/seeitfail/run.py",
+      "old": "    except OSError as exc:  # a file, or",
+      "new": "    except ZeroDivisionError as exc:  # a file, or",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_file_that_cannot_be_written_proves_nothing"],
+      "expect": ["FAILED tests/test_suggest.py::test_a_file_that_cannot_be_written_proves_nothing"]
     }
   ]
 }

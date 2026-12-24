@@ -148,6 +148,7 @@ def test_junit_reports_written_before_the_run_are_not_read(tmp_path):
         (runners.GO, "FAIL\texample.com/pkg [build failed]", True),
         (runners.GO, "--- FAIL: TestX (0.00s)", False),
         (runners.PYTEST, "_____ ERROR collecting tests/test_x.py _____", True),
+        (runners.PYTEST, "ImportError while loading conftest '/a/conftest.py'.\nE   X", True),
         (runners.PYTEST, "FAILED tests/test_x.py::test_y", False),
         (runners.JEST, "  ● Test suite failed to run\n\n    SyntaxError: Unexpected token", True),
         (runners.JEST, "  ● refund \u203a needs approval", False),

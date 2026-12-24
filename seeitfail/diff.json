@@ -56,6 +56,14 @@
       "new": "",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_diff.py::test_settings_of_git_do_not_change_what_is_read"],
       "expect": ["FAILED tests/test_diff.py::test_settings_of_git_do_not_change_what_is_read"]
+    },
+    {
+      "name": "a path is read as a pattern",
+      "file": "src/seeitfail/diff.py",
+      "old": "\"--literal-pathspecs\", ",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_diff.py::test_a_path_is_a_name_and_no_pattern"],
+      "expect": ["FAILED tests/test_diff.py::test_a_path_is_a_name_and_no_pattern"]
     }
   ]
 }

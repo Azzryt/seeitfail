@@ -70,10 +70,13 @@ def against(
     if changed is None:
         return why
     started = time.time()
-    with edit.applied(path, original, changed):
-        outcome = process.run(
-            mutation.cmd, root / mutation.cwd, timeout=mutation.timeout or timeout
-        )
+    try:
+        with edit.applied(path, original, changed):
+            outcome = process.run(
+                mutation.cmd, root / mutation.cwd, timeout=mutation.timeout or timeout
+            )
+    except OSError as exc:  # a file, or a temp folder, that cannot be written
+        return f"{mutation.file} could not be changed: {exc.strerror or exc}"
     return outcome, started
 
 

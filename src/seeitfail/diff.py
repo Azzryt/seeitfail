@@ -240,7 +240,11 @@ def _git(root: pathlib.Path, *args: str) -> str:
 def _git_bytes(root: pathlib.Path, *args: str) -> bytes:
     try:
         done = subprocess.run(
-            ["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True, check=False
+            # A path is a name, not a pattern: "[id].ts" is not "i.ts" as well.
+            ["git", "--literal-pathspecs", "-c", "core.quotePath=false", *args],
+            cwd=root,
+            capture_output=True,
+            check=False,
         )
     except OSError as exc:
         raise ChangeError(f"git did not start: {exc.strerror or exc}") from exc
