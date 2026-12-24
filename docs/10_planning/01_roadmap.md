@@ -16,5 +16,3 @@ Ideas for what comes next, roughly in order. None of them is promised.
 - **Converting a spec** from JSON to plain text, and back.
 - **Restoring after a crash.** A command that finds the copies a killed run
   left in the temp folder and puts them back.
-- **Suggested mutations.** Given a change to the code, propose mutations for
-  the guards it touches.

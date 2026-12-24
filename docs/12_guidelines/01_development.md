@@ -80,3 +80,14 @@ Everything seeitfail knows about runners is in `src/seeitfail/runners.py`:
    `docs/01_guide/03_test_runners.md`.
 
 One runner per pull request keeps the review short.
+
+## Adding a language to suggest
+
+Everything `seeitfail suggest` knows about a language is in
+`src/seeitfail/breaks.py`:
+
+1. Say how the language writes comments and strings, conditions and exits, in a
+   `_Language`, and add its file names to `_LANGUAGES`.
+2. Add its lines to the tables in `tests/test_breaks.py`: a condition, a string
+   that looks like code, and whatever only looks like a comparison.
+3. Add it to the list in `docs/01_guide/09_weak_tests_in_a_change.md`.

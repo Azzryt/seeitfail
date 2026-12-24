@@ -59,13 +59,17 @@ def kind(path: str) -> str:
     return "code"
 
 
-def commit(root: pathlib.Path, name: str) -> tuple[str, str, str]:
-    """The full and short hash of the commit [name], and its subject; one parent is required."""
+def commit(root: pathlib.Path, name: str, *, merges: bool = False) -> tuple[str, str, str]:
+    """The full and short hash of the commit [name], and its subject.
+
+    One parent is required, or with [merges] at least one: a merge's change is
+    then what it brought to its first.
+    """
     sha = _git(root, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}").strip()
     if not sha:
         raise ChangeError(f"{name} is not a commit in {root}")
     parents = _git(root, "rev-list", "--parents", "-n", "1", sha).split()[1:]
-    if len(parents) != 1:
+    if len(parents) != 1 and not (merges and parents):
         what = "has no parent" if not parents else f"is a merge of {len(parents)} commits"
         raise ChangeError(f"commit {sha[:7]} {what}; only a change against one parent can be read")
     short = _git(root, "rev-parse", "--short", sha).strip()
@@ -73,21 +77,85 @@ def commit(root: pathlib.Path, name: str) -> tuple[str, str, str]:
     return sha, short, subject
 
 
-def of_commit(root: pathlib.Path, sha: str) -> list[Change]:
-    """Every file [sha] changed below [root], with its text before and after."""
-    listing = _git(
-        root, "diff-tree", "-r", "-z", "--no-renames", "--relative", "--name-status", f"{sha}^", sha
-    ).split("\0")
+def of_commit(root: pathlib.Path, sha: str, *, renames: bool = False) -> list[Change]:
+    """Every file [sha] changed below [root], with its text before and after.
+
+    With [renames], a file that moved is one change, from its old path to its
+    new one, rather than one file deleted and another added.
+    """
+    return _changes(root, f"{sha}^", sha, renames)
+
+
+def since(root: pathlib.Path, name: str | None = None) -> list[Change]:
+    """Every file below [root] that the working copy changed since its branch left [name].
+
+    Without [name], since the last commit.  A file git does not track yet,
+    and does not ignore, counts as added.
+    """
+    start = _git(root, "rev-parse", "--verify", "--quiet", f"{name or 'HEAD'}^{{commit}}").strip()
+    if not start:
+        raise ChangeError(f"{name or 'HEAD'} is not a commit in {root}")
+    if name is not None:
+        start = _git(root, "merge-base", start, "HEAD").strip()
+    changes = _changes(root, start, None, renames=True)
+    for path in _git(root, "ls-files", "-z", "--others", "--exclude-standard").split("\0"):
+        # git lists a repository inside this one as a folder.
+        if path and not path.endswith("/"):
+            after = now(root, path)
+            lines = len((after or "").splitlines())
+            changes.append(
+                Change(path, None, after, text=after is not None, ranges=((0, 0, 0, lines),))
+            )
+    return changes
+
+
+def written(change: Change) -> set[int]:
+    """The lines [change] added or altered, counted from 0 in the file as it left it."""
+    return {line for _, _, j1, j2 in change.ranges for line in range(j1, j2)}
+
+
+def still_there(root: pathlib.Path, sha: str, path: str, lines: set[int]) -> set[int]:
+    """Where [lines] of [path] as [sha] left it stand in the working copy now.
+
+    A line changed or deleted since is left out: it is no longer [sha]'s.
+    """
+    later = _ranges(root, [sha], [path])
+    found = set()
+    for line in lines:
+        moved = 0
+        for i1, i2, j1, j2 in later:
+            if i1 <= line < i2:
+                break
+            if i2 <= line:
+                moved += (j2 - j1) - (i2 - i1)
+        else:
+            found.add(line + moved)
+    return found
+
+
+def _changes(root: pathlib.Path, before: str, after: str | None, renames: bool) -> list[Change]:
+    """Every file that differs between two commits, or between one and the working copy."""
+    commits = [before] if after is None else [before, after]
+    finding = "-M" if renames else "--no-renames"
+    listing = iter(
+        _git(root, *_DIFF, finding, "-z", "--name-status", "--relative", *commits, "--").split("\0")
+    )
     changes = []
-    for status, path in zip(listing[0::2], listing[1::2], strict=False):
+    for status in listing:
         if not status:
             continue
-        before = None if status == "A" else _blob(root, f"{sha}^", path)
-        after = None if status == "D" else _blob(root, sha, path)
-        if (status != "A" and before is None) or (status != "D" and after is None):
+        paths = [next(listing)]
+        if status[0] in "RC":
+            paths.append(next(listing))
+        path = paths[-1]
+        old = None if status == "A" else _blob(root, before, paths[0])
+        new = None
+        if status != "D":
+            new = now(root, path) if after is None else _blob(root, after, path)
+        if (status != "A" and old is None) or (status != "D" and new is None):
             changes.append(Change(path, None, None, text=False))
         else:
-            changes.append(Change(path, before, after, ranges=_ranges(root, sha, path)))
+            changes.append(Change(path, old, new, ranges=_ranges(root, commits, paths, finding)))
     return changes
 
 
@@ -125,26 +193,25 @@ def widened(
     return above, below, count
 
 
+# A submodule is another repository's business, and git's own settings must not
+# change what is read here.
+_DIFF = ("diff", "--no-color", "--no-ext-diff", "--ignore-submodules")
 _HUNK_HEADER = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
 
 
-def _ranges(root: pathlib.Path, sha: str, path: str) -> tuple[Range, ...]:
-    """The ranges of lines [sha] changed in [path], read from git's own diff.
+def _ranges(
+    root: pathlib.Path, commits: list[str], paths: list[str], renames: str = "--no-renames"
+) -> tuple[Range, ...]:
+    """The ranges of lines that differ between [commits] in one file, read from git's own diff.
 
-    git's diff, not one worked out here, so that a test added after another
-    that ends the same way is seen as the new test, as git shows it.
+    One commit is compared with the working copy.  [paths] are the file's, two
+    when it was renamed.  git's diff, not one worked out here, so that a test
+    added after another that ends the same way is seen as the new test, as git
+    shows it.
     """
+    files = [f"./{path}" for path in paths]
     diff = _git_bytes(
-        root,
-        "diff",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-renames",
-        "-U0",
-        f"{sha}^",
-        sha,
-        "--",
-        f"./{path}",
+        root, *_DIFF, renames, "-U0", "--inter-hunk-context=0", *commits, "--", *files
     )
     ranges = []
     for match in _HUNK_HEADER.finditer(diff):

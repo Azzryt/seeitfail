@@ -52,7 +52,7 @@
     {
       "name": "a merge commit is read as one change",
       "file": "src/seeitfail/diff.py",
-      "old": "    if len(parents) != 1:",
+      "old": "    if len(parents) != 1 and not (merges and parents):",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_merge_commit_is_refused"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_merge_commit_is_refused"]
@@ -76,7 +76,7 @@
     {
       "name": "--out replaces an existing file",
       "file": "src/seeitfail/cli.py",
-      "old": "    if args.out is not None and args.out.exists():",
+      "old": "    if out is not None and out.exists():",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_out_never_replaces_a_file"],
       "expect": ["FAILED tests/test_from_commit.py::test_out_never_replaces_a_file"]
@@ -148,7 +148,7 @@
     {
       "name": "the first commit is read",
       "file": "src/seeitfail/diff.py",
-      "old": "    if len(parents) != 1:",
+      "old": "    if len(parents) != 1 and not (merges and parents):",
       "new": "    if len(parents) > 1:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_the_first_commit_is_refused"],
       "expect": ["FAILED tests/test_from_commit.py::test_the_first_commit_is_refused"]

@@ -8,6 +8,7 @@ cannot use, or a file it could not put back), and 130 when interrupted.
 from __future__ import annotations
 
 import argparse
+import collections
 import dataclasses
 import pathlib
 import sys
@@ -24,12 +25,14 @@ from seeitfail import (
     restore,
     rewrite,
     run,
+    runners,
     spec,
+    suggest,
     trial,
 )
 from seeitfail.diff import ChangeError
 from seeitfail.edit import RestoreError
-from seeitfail.spec import Spec, SpecError
+from seeitfail.spec import Mutation, Spec, SpecError
 
 
 class UsageError(Exception):
@@ -189,6 +192,56 @@ def _parser() -> argparse.ArgumentParser:
     )
     from_commit_command.set_defaults(handler=_from_commit)
 
+    suggest_command = commands.add_parser(
+        "suggest",
+        parents=[shared],
+        help="break the lines you changed, one small edit at a time, and list what no test notices",
+        description=(
+            "Break the lines of code a change wrote, one small edit at a time, run your tests "
+            "against each, and put the code back.  Lists every edit no test noticed, for you to "
+            "judge.  Without a SHA or --since, the change is what you have not committed yet."
+        ),
+    )
+    suggest_command.add_argument(
+        "commit",
+        nargs="?",
+        metavar="SHA",
+        help="a commit: the lines it changed, or a merge brought in, where they are now",
+    )
+    suggest_command.add_argument(
+        "--since",
+        metavar="REV",
+        help="everything changed since your branch left REV, such as main, committed or not",
+    )
+    suggest_command.add_argument(
+        "--cmd",
+        required=True,
+        metavar="CMD",
+        help="the command that runs your tests, as you would type it here",
+    )
+    suggest_command.add_argument(
+        "--limit",
+        type=int,
+        default=suggest.LIMIT,
+        metavar="N",
+        help="try at most N edits, the most telling first (default: %(default)s)",
+    )
+    suggest_command.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="TEXT",
+        help="try only the edits whose name contains TEXT, such as a file "
+        "(may be given more than once)",
+    )
+    suggest_command.add_argument(
+        "--out",
+        type=pathlib.Path,
+        metavar="FILE",
+        help="write the edits a test caught as a spec to FILE, a new .txt or .json file",
+    )
+    suggest_command.set_defaults(handler=_suggest)
+
     restore_command = commands.add_parser(
         "restore",
         help="put back the files a run that was killed left changed",
@@ -215,21 +268,7 @@ def _run(args: argparse.Namespace) -> int:
             raise UsageError(f"no mutation's name contains {wanted}")
     if args.low_priority:
         process.lower_priority()
-    # A file a killed run left broken makes its clean run fail, or its old text
-    # vanish, and the run would only say SKIP.  The run still goes ahead: the
-    # copies may belong to another project, and putting them back is for you
-    # to choose.
-    left = restore.waiting()
-    if left == 1:
-        _error(
-            f"a run that was stopped left 1 copy of an original in {restore.folder()}; "
-            "seeitfail restore puts its file back"
-        )
-    elif left:
-        _error(
-            f"a run that was stopped left {left} copies of originals in {restore.folder()}; "
-            "seeitfail restore puts their files back"
-        )
+    _tell_of_copies_left()
 
     paint = colour.for_stream(sys.stdout)
     several = len(specs) > 1
@@ -260,6 +299,26 @@ def _run(args: argparse.Namespace) -> int:
     every = [verdict for _, verdicts in results for verdict in verdicts]
     print(paint.count(_caught(every), _all_caught(every)))
     return 0 if all(verdict.kind == run.CAUGHT for verdict in every) else 1
+
+
+def _tell_of_copies_left() -> None:
+    """Say when a killed run may have left a file broken.
+
+    Its clean run would then fail, or its old text be gone, with no word of
+    why.  The run still goes ahead: the copies may belong to another project,
+    and putting them back is for you to choose.
+    """
+    left = restore.waiting()
+    if left == 1:
+        _error(
+            f"a run that was stopped left 1 copy of an original in {restore.folder()}; "
+            "seeitfail restore puts its file back"
+        )
+    elif left:
+        _error(
+            f"a run that was stopped left {left} copies of originals in {restore.folder()}; "
+            "seeitfail restore puts their files back"
+        )
 
 
 def _check(args: argparse.Namespace) -> int:
@@ -332,7 +391,11 @@ def _show_offer(found: reanchor.Offer) -> None:
         f"  it moved to line {found.line} ({round(found.alike * 100)}% alike); "
         "this mutation would fit it, unproved until it runs:"
     )
-    for label, text in (("old", found.old), ("new", found.new)):
+    _show_texts(found.old, found.new)
+
+
+def _show_texts(old: str, new: str) -> None:
+    for label, text in (("old", old), ("new", new)):
         for number, line in enumerate(text.split("\n")):
             print(f"    {label if number == 0 else '   '} | {line}".rstrip())
 
@@ -374,17 +437,8 @@ def _find(args: argparse.Namespace) -> int:
 
 def _from_commit(args: argparse.Namespace) -> int:
     root = args.root.resolve() if args.root else spec.project_root(pathlib.Path.cwd())
-    # A spec that was reviewed and kept must not be replaced by one nobody has read.
-    if args.out is not None and args.out.exists():
-        raise UsageError(f"{args.out} already exists; give --out a new file")
-    prefix = None
-    if args.cmd is not None:
-        try:
-            prefix = spec.split_command(args.cmd)
-        except ValueError:
-            raise UsageError("--cmd has a quote that is never closed") from None
-        if not prefix:
-            raise UsageError("--cmd is empty")
+    _new_file(args.out)
+    prefix = _command(args.cmd) if args.cmd is not None else None
 
     def say(line: str) -> None:
         print(line, file=sys.stderr, flush=True)
@@ -394,18 +448,10 @@ def _from_commit(args: argparse.Namespace) -> int:
     for line in result.skipped:
         say(f"left alone {line}")
     written = result.mutations
-    if written:
-        as_json = args.out is not None and args.out.suffix.lower() == ".json"
-        text = trial.render(result.about, written, as_json=as_json)
-        if args.out is None:
-            sys.stdout.write(text)
-        elif args.out.suffix.lower() != ".json" and trial.needs_json(text):
-            raise UsageError(
-                "the spec holds a line that a text spec cannot, such as --- end; "
-                "write it with --out to a .json file"
-            )
-        else:
-            args.out.write_text(text, encoding="utf-8", newline="\n")
+    if written and args.out is None:
+        sys.stdout.write(trial.render(result.about, written))
+    elif written:
+        _write_spec(args.out, result.about, written)
     total = len(result.outcomes)
     where = f", in {_shown(args.out)}" if args.out is not None and written else ""
     say(
@@ -413,6 +459,158 @@ def _from_commit(args: argparse.Namespace) -> int:
         + ("; review the spec before you keep it" if written else "")
     )
     return 0 if written and len(written) == total else 1
+
+
+def _new_file(out: pathlib.Path | None) -> None:
+    # A spec that was reviewed and kept must not be replaced by one nobody has read.
+    if out is not None and out.exists():
+        raise UsageError(f"{out} already exists; give --out a new file")
+
+
+def _command(text: str) -> list[str]:
+    try:
+        words = spec.split_command(text)
+    except ValueError:
+        raise UsageError("--cmd has a quote that is never closed") from None
+    if not words:
+        raise UsageError("--cmd is empty")
+    return words
+
+
+def _write_spec(out: pathlib.Path, about: str, mutations: Sequence[Mutation]) -> None:
+    as_json = out.suffix.lower() == ".json"
+    text = trial.render(about, mutations, as_json=as_json)
+    if trial.needs_json(text) and not as_json:
+        raise UsageError(
+            "the spec holds a line that a text spec cannot, such as --- end; "
+            "write it with --out to a .json file"
+        )
+    # The first spec of a project makes its folder.
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8", newline="\n")
+
+
+def _suggest(args: argparse.Namespace) -> int:
+    root = args.root.resolve() if args.root else spec.project_root(pathlib.Path.cwd())
+    if args.commit is not None and args.since is not None:
+        raise UsageError("give a SHA, or --since REV, but not both")
+    if args.limit < 1:
+        raise UsageError(f"--limit {args.limit}: at least one edit has to be tried")
+    _new_file(args.out)
+    cmd = tuple(_command(args.cmd))
+    # The command runs where you typed it, as it would without seeitfail.
+    here = pathlib.Path.cwd().resolve()
+    cwd = here.relative_to(root).as_posix() if here.is_relative_to(root) and here != root else ""
+    shown = f"`{' '.join(cmd)}`"
+    progress = colour.for_stream(sys.stderr)
+
+    def say(line: str) -> None:
+        print(progress.line(line), file=sys.stderr, flush=True)
+
+    plan = suggest.plan(root, args.commit, args.since)
+    for line in plan.skipped:
+        say(f"left alone {line}")
+    if not plan.edits:
+        say(f"nothing to try in {plan.change}: no edit fits a line of code it wrote")
+        return 0
+    names = args.only or [""]
+    edits = [edit for edit in plan.edits if any(text in edit.mutation.name for text in names)]
+    if not edits:
+        wanted = " or ".join(f'"{text}"' for text in args.only)
+        raise UsageError(f"no edit's name contains {wanted}")
+    _tell_of_copies_left()
+
+    found: list[suggest.Tried] = []
+    with process.interrupted_by_sigterm():
+        clean = process.run(cmd, root / cwd)
+        if clean.code != 0:
+            raise ChangeError(
+                f"{shown} fails on the untouched code, so its failures would say nothing "
+                f"about an edit: {clean.summary}"
+            )
+        most = min(len(edits), args.limit)
+        # A clean run may have found everything built already.
+        roughly = "at least" if runners.builds(cmd) else "about"
+        say(
+            f"{shown} passes on the untouched code, in {_time(clean.seconds)}; "
+            f"{_count(most, 'edit')} to try, a run each: "
+            f"{roughly} {_time(most * clean.seconds)}"
+        )
+        try:
+            for tried in suggest.search(
+                root, edits, cmd, cwd, limit=args.limit, clean_seconds=clean.seconds
+            ):
+                found.append(tried)
+                say(str(tried))
+        finally:
+            _show_missed(found)  # also when you stop it: each was found
+        unrestored = _unrestored(cmd, root / cwd)
+    paint = colour.for_stream(sys.stdout)
+    kinds = collections.Counter(tried.kind for tried in found)
+    good = bool(kinds[run.CAUGHT]) and not kinds[run.MISSED] and not unrestored
+    line = f"{kinds[run.CAUGHT]} of {_count(len(found), 'edit')} caught, {kinds[run.MISSED]} missed"
+    if kinds[run.SKIP]:
+        line += f", {kinds[run.SKIP]} proved nothing"
+    print(paint.count(line, good))
+    covered, left = suggest.untried(edits, found)
+    if covered:
+        what = "it changes" if covered == 1 else "they change"
+        print(f"{_count(covered, 'more edit')} not tried: a missed one covers what {what}")
+    if left:
+        print(f"{_count(left, 'more edit')} not tried: --limit {len(edits)} takes them all")
+    if unrestored:
+        print(paint.line(unrestored))
+    if args.out is not None:
+        _keep(args.out, plan.change, found)
+    return 0 if good else 1
+
+
+def _show_missed(found: list[suggest.Tried]) -> None:
+    """The edits no test noticed, by file and line, with what each says about the tests."""
+    paint = colour.for_stream(sys.stdout)
+    edits = [tried.edit for tried in found if tried.kind == run.MISSED]
+    print(flush=True)
+    for edit in sorted(edits, key=lambda edit: (edit.mutation.file, edit.line)):
+        print(paint.line(f"MISSED {edit.mutation.file}, line {edit.line}: {edit.means}"))
+        _show_texts(edit.old, edit.new)
+        print(flush=True)
+
+
+def _unrestored(cmd: tuple[str, ...], cwd: pathlib.Path) -> str:
+    """Run [cmd] on the restored code when it may still hold a broken build: what to say if so."""
+    if not runners.restore_run_needed(cmd):
+        return ""
+    again = process.run(cmd, cwd)
+    if again.code == 0:
+        return ""
+    return str(
+        run.Verdict(
+            run.UNRESTORED, f"`{' '.join(cmd)}`", f"fails on the restored code: {again.summary}"
+        )
+    )
+
+
+def _keep(out: pathlib.Path, change: str, found: list[suggest.Tried]) -> None:
+    """Write the caught edits in [found] to [out] as a spec; the missed ones are for you."""
+    kept = [tried.kept for tried in found if tried.kept]
+    if not kept:
+        print(f"nothing written to {_shown(out)}: no edit was caught by a test with a name")
+        return
+    _write_spec(out, f"Found by seeitfail suggest in {change}: a test caught each of these.", kept)
+    print(
+        f"{_count(len(kept), 'caught edit')} written to {_shown(out)}; "
+        "review the spec before you keep it"
+    )
+
+
+def _time(seconds: float) -> str:
+    if seconds < 10:
+        return f"{seconds:.1f} s"
+    if seconds < 100:
+        return f"{seconds:.0f} s"
+    if seconds < 6000:
+        return f"{seconds / 60:.0f} min"
+    return f"{seconds / 3600:.1f} h"
 
 
 def _restore(args: argparse.Namespace) -> int:

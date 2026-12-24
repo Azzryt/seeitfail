@@ -25,6 +25,11 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
   two places match about as well, or when the code changed where the mutation
   edits it. `check --fix` writes the offers into their specs, changing nothing
   else; each is unproved until it runs.
+- `seeitfail suggest` finds weak tests in the code you change: it breaks the
+  lines you changed, one small edit at a time, runs your tests against each,
+  and lists the edits no test noticed, for you to judge. It reads what you have
+  not committed yet, a commit, or everything since a branch, in 14 languages.
+  The edits a test caught can be kept as a spec.
 - A test file that stops before its tests run, on a syntax error for instance,
   is reported as a compile error, not a failing test, for node --test, flutter
   test and dart test too.
