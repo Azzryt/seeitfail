@@ -29,6 +29,7 @@ class Trial:
     """The last line the run printed."""
     compiled: bool = True
     """False when the run says that the code did not compile, so that no test ran."""
+    seconds: float = 0.0
 
 
 def attempt(
@@ -47,41 +48,65 @@ def attempt(
         return Trial(mutation, run.Verdict(run.SKIP, mutation.name, ran))
     outcome, started = ran
     runner = runners.kind(mutation.cmd)
-    mutation = dataclasses.replace(mutation, expect=expected(runner, outcome.output, names))
+    output = outcome.output
+    verdict = run.judge(mutation, root, outcome, started)
+    expect = expected(runner, output, names)
+    if not expect and not names:
+        # Failures read from JUnit reports, by the names the output shows too.
+        expect = tuple(sorted({name for name in verdict.failures if name in output}))
     return Trial(
-        mutation,
-        run.judge(mutation, root, outcome, started),
+        dataclasses.replace(mutation, expect=expect),
+        verdict,
         outcome.summary,
-        compiled=not runners.compile_error(runner, outcome.output),
+        compiled=not (
+            runners.compile_error(runner, output) if runner else runners.any_compile_error(output)
+        ),
+        seconds=outcome.seconds,
     )
 
 
-def expect_text(runner: str, line: str) -> str:
-    """A failing test's line, without what can change from run to run.
+# What a runner prints around a failing test's name that changes from run to
+# run: pytest's message, dart test's clock and counts, PHPUnit's number, and
+# the durations ``runners.without_durations`` does not know.
+_CLOCK = re.compile(r"^(?:\d+:)+\d+ \+\d+(?: ~\d+)?(?: -\d+)?: (?:.*?\.dart: )?")
+_CHANGING = {
+    runners.PYTEST: re.compile(r" - .*"),
+    runners.FLUTTER: _CLOCK,
+    runners.DART: _CLOCK,
+    runners.DOTNET: re.compile(r" \[[^\]]*\]$"),
+    runners.SWIFT: re.compile(r" after [\d.]+ seconds.*"),
+    runners.PHPUNIT: re.compile(r"^\d+\) "),
+}
+# What comes before a test's own name on the line node --test prints for its failure.
+_NODE_MARK = re.compile(r"^(not ok|✖) (?:\d+ - )?")
 
-    pytest's message after `` - `` and every runner's test durations are left
-    out, so the text matches the next run of the same failure.
-    """
-    if runner == runners.PYTEST:
-        line = line.split(" - ", 1)[0]
-    return re.sub(r"\s+", " ", runners.without_durations(line)).strip()
+
+def expect_text(runner: str, line: str) -> str:
+    """A failing test's line, without what can change from run to run."""
+    changing = _CHANGING.get(runner)
+    line = changing.sub("", line.strip(), count=1) if changing else line
+    return runners.without_durations(line).strip()
 
 
 def expected(runner: str, output: str, names: Sequence[str]) -> tuple[str, ...]:
-    """The ``expect`` texts in [output]: a line for each failing test among [names].
+    """The ``expect`` texts for [output], one for each failing test among [names].
 
     A whole test file runs for Jest, Vitest and node --test, so a test the
     commit did not touch can fail too; with [names], only the commit's own
-    tests count.  Without them every failing test does.
+    tests count.  Without them every failing test does.  node --test prints
+    the names of the tests that pass too, so its failure marker is a text of
+    its own, as in a spec written by hand.  A text the output does not show
+    word for word is left out: the next run would not show it either.
     """
-    lines = runners.failing_tests(runner, output)
-    if names:
-        lines = [line for line in lines if _named(runner, line, names)]
-    return tuple(sorted({expect_text(runner, line) for line in lines} - {""}))
-
-
-# What comes before a test's own name on the line node --test prints for its failure.
-_NODE_MARK = re.compile(r"^(?:not ok \d+ - |✖ )")
+    texts = set()
+    for line in runners.failing_tests(runner, output):
+        printed = runner or runners.printed_by(line)
+        if names and not _named(printed, line, names):
+            continue
+        text = expect_text(printed, line)
+        mark = _NODE_MARK.match(text) if printed == runners.NODE else None
+        texts |= {mark[1], text[mark.end() :]} if mark else {text}
+    return tuple(sorted(text for text in texts if text and text in output))
 
 
 def _named(runner: str, line: str, names: Sequence[str]) -> bool:

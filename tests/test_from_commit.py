@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 import sys
 
 import pytest
 
 from seeitfail import cli, from_commit, runners, spec, trial
 from seeitfail.diff import Change, ChangeError
+
+from support import commit, git
 
 PYTEST = (sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider")
 CMD = " ".join(f'"{word}"' for word in PYTEST)
@@ -19,42 +20,6 @@ CODE = "def refund(amount, paid):\n    return amount\n"
 FIXED = "def refund(amount, paid):\n    if amount > paid:\n        return paid\n    return amount\n"
 TEST = "from refunds import refund\n\n\ndef test_part():\n    assert refund(5, 10) == 5\n"
 CAPPED = "\n\ndef test_capped():\n    assert refund(15, 10) == 10\n"
-
-
-def git(root: pathlib.Path, *args: str) -> str:
-    done = subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Example",
-            "-c",
-            "user.email=example@example.com",
-            "-c",
-            "core.autocrlf=false",
-            "-c",
-            "commit.gpgsign=false",
-            *args,
-        ],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
-    return done.stdout.decode()
-
-
-def commit(root: pathlib.Path, files: dict[str, str | bytes | None], message: str) -> None:
-    for name, text in files.items():
-        path = root / name
-        if text is None:
-            path.unlink()
-            continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(text, bytes):
-            path.write_bytes(text)
-        else:
-            path.write_text(text, encoding="utf-8", newline="")
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", message)
 
 
 def repo(
@@ -308,13 +273,6 @@ def test_a_runner_it_cannot_point_at_single_tests_is_refused(tmp_path):
         build(root, ("cargo", "test"))
 
 
-def test_expect_leaves_out_what_changes_from_run_to_run():
-    assert trial.expect_text(runners.GO, "--- FAIL: TestCapped (0.01s)") == ("--- FAIL: TestCapped")
-    assert trial.expect_text(
-        runners.PYTEST, "FAILED tests/test_refunds.py::test_capped - assert 15 == 10"
-    ) == ("FAILED tests/test_refunds.py::test_capped")
-
-
 def test_only_the_commits_own_tests_are_expected():
     output = (
         "  ● refund \u203a gives back part of a payment\n"
@@ -383,12 +341,9 @@ def test_a_failing_test_is_the_commits_only_by_its_whole_name():
 
     assert trial.expected(runners.JEST, jest, ["caps"]) == ("● refund \u203a caps",)
     assert trial.expected(runners.VITEST, vitest, ["caps"]) == (
-        "FAIL src/refunds.test.js > refund > caps",
+        "FAIL  src/refunds.test.js > refund > caps",
     )
-    assert trial.expected(runners.NODE, node, ["caps"]) == (
-        "not ok 1 - caps",
-        "✖ caps",
-    )
+    assert trial.expected(runners.NODE, node, ["caps"]) == ("caps", "not ok", "✖")
 
 
 def test_a_commit_that_changes_no_code_is_refused(tmp_path):

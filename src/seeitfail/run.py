@@ -29,6 +29,8 @@ class Verdict:
     kind: str
     name: str
     detail: str = ""
+    failures: tuple[str, ...] = ()
+    """The failing tests a CAUGHT run named."""
 
     def __str__(self) -> str:
         return f"{self.kind} {self.name}" + (f": {self.detail}" if self.detail else "")
@@ -107,7 +109,8 @@ def judge(
         return Verdict(WRONG_REASON, name, f"the run failed, but its output does not show {shown}")
     if compile_error and not failures:
         return Verdict(CAUGHT, name, "by a compile error, not by a failing test")
-    return Verdict(CAUGHT, name, " | ".join(sorted({line[:90] for line in failures})))
+    shown = " | ".join(sorted({line[:90] for line in failures}))
+    return Verdict(CAUGHT, name, shown, tuple(failures))
 
 
 def run_spec(

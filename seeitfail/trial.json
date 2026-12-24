@@ -1,0 +1,45 @@
+{
+  "about": "Trying a break that is in no spec yet: the failures it expects are the ones its run printed, word for word.",
+  "mutations": [
+    {
+      "name": "what changes from run to run is expected",
+      "file": "src/seeitfail/trial.py",
+      "old": "    line = changing.sub(\"\", line.strip(), count=1) if changing else line",
+      "new": "    line = line.strip()",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_trial.py::test_a_failure_is_expected_without_what_changes_from_run_to_run"],
+      "expect": ["FAILED tests/test_trial.py::test_a_failure_is_expected_without_what_changes_from_run_to_run"]
+    },
+    {
+      "name": "a text the output does not show is expected",
+      "file": "src/seeitfail/trial.py",
+      "old": "if text and text in output))",
+      "new": "if text))",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_trial.py::test_a_text_the_output_does_not_show_word_for_word_is_not_expected"],
+      "expect": ["FAILED tests/test_trial.py::test_a_text_the_output_does_not_show_word_for_word_is_not_expected"]
+    },
+    {
+      "name": "node's failure marker is left out",
+      "file": "src/seeitfail/trial.py",
+      "old": "        texts |= {mark[1], text[mark.end() :]} if mark else {text}",
+      "new": "        texts |= {text[mark.end() :]} if mark else {text}",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_trial.py::test_a_failure_is_expected_without_what_changes_from_run_to_run"],
+      "expect": ["FAILED tests/test_trial.py::test_a_failure_is_expected_without_what_changes_from_run_to_run"]
+    },
+    {
+      "name": "a name only the report shows is expected",
+      "file": "src/seeitfail/trial.py",
+      "old": "{name for name in verdict.failures if name in output}",
+      "new": "set(verdict.failures)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_trial.py::test_failures_read_from_reports_are_expected_by_the_names_the_output_shows"],
+      "expect": ["FAILED tests/test_trial.py::test_failures_read_from_reports_are_expected_by_the_names_the_output_shows"]
+    },
+    {
+      "name": "a broken build behind a command it does not know is a failing test",
+      "file": "src/seeitfail/trial.py",
+      "old": "runners.compile_error(runner, output) if runner else runners.any_compile_error(output)",
+      "new": "runners.compile_error(runner, output)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_trial.py::test_code_that_does_not_compile_is_told_from_a_failing_test"],
+      "expect": ["FAILED tests/test_trial.py::test_code_that_does_not_compile_is_told_from_a_failing_test"]
+    }
+  ]
+}

@@ -114,18 +114,10 @@
       "expect": ["FAILED tests/test_from_commit.py::test_a_runner_it_cannot_point_at_single_tests_is_refused"]
     },
     {
-      "name": "a test's duration stays in expect",
-      "file": "src/seeitfail/trial.py",
-      "old": "re.sub(r\"\\s+\", \" \", runners.without_durations(line))",
-      "new": "re.sub(r\"\\s+\", \" \", line)",
-      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_expect_leaves_out_what_changes_from_run_to_run"],
-      "expect": ["FAILED tests/test_from_commit.py::test_expect_leaves_out_what_changes_from_run_to_run"]
-    },
-    {
       "name": "a failure of a test the commit did not touch is expected",
       "file": "src/seeitfail/trial.py",
-      "old": "    if names:",
-      "new": "    if False:",
+      "old": "        if names and not _named(printed, line, names):",
+      "new": "        if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_only_the_commits_own_tests_are_expected"],
       "expect": ["FAILED tests/test_from_commit.py::test_only_the_commits_own_tests_are_expected"]
     },
