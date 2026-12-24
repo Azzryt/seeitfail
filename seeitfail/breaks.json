@@ -92,16 +92,16 @@
     {
       "name": "a Go variable is left unused",
       "file": "src/seeitfail/breaks.py",
-      "old": "        if self.language.uses_all or any(token.text in sets for token in inner):",
-      "new": "        if any(token.text in sets for token in inner):",
+      "old": "        keeps = self.language.uses_all or (",
+      "new": "        keeps = False or (",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"],
       "expect": ["FAILED tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"]
     },
     {
       "name": "a variable set in a condition is never set",
       "file": "src/seeitfail/breaks.py",
-      "old": "        if self.language.uses_all or any(token.text in sets for token in inner):",
-      "new": "        if self.language.uses_all:",
+      "old": "        if keeps or any(token.text in sets for token in inner):",
+      "new": "        if keeps:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"],
       "expect": ["FAILED tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"]
     },
@@ -148,7 +148,7 @@
     {
       "name": "a returned comparison is replaced by nothing",
       "file": "src/seeitfail/breaks.py",
-      "old": "        if self._boolean_return(tokens):\n            return self._others",
+      "old": "        if self._boolean_return(number, tokens):\n            return self._others",
       "new": "        if False:\n            return self._others",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_returned_value_is_replaced"],
       "expect": ["FAILED tests/test_breaks.py::test_a_returned_value_is_replaced"]
@@ -392,6 +392,86 @@
       "new": "        if False:\n            return",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"],
       "expect": ["FAILED tests/test_breaks.py::test_what_is_no_code_and_what_only_looks_like_a_comparison_is_left_alone"]
+    },
+    {
+      "name": "a compiler no longer learns what a variable holds",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        keeps = self.language.uses_all or (self.language.learns and _learnt(text))",
+      "new": "        keeps = self.language.uses_all",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"]
+    },
+    {
+      "name": "Java is given a loop it refuses",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        keeps = keeps or (condition.decides == \"loop\" and self.language is _JAVA)\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_condition_is_made_never_true_and_always_true"]
+    },
+    {
+      "name": "a condition the compiler needs is tried first",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if self.language.refuses and _unlearnt(text, truth):",
+      "new": "        if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_an_edit_the_compiler_will_most_likely_refuse_comes_last"],
+      "expect": ["FAILED tests/test_breaks.py::test_an_edit_the_compiler_will_most_likely_refuse_comes_last"]
+    },
+    {
+      "name": "a side the compiler needs is tried as any other",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if self.language.learns and any(",
+      "new": "        if False and any(",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_an_edit_the_compiler_will_most_likely_refuse_comes_last"],
+      "expect": ["FAILED tests/test_breaks.py::test_an_edit_the_compiler_will_most_likely_refuse_comes_last"]
+    },
+    {
+      "name": "a pattern that takes a value apart is made true in Dart",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if self.language is _DART and any(token.text == \"case\" for token in inner):",
+      "new": "        if False:",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_what_is_no_plain_condition_is_not_made_one"],
+      "expect": ["FAILED tests/test_breaks.py::test_what_is_no_plain_condition_is_not_made_one"]
+    },
+    {
+      "name": "a choice whose question mark starts a line is not seen",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if self._next_word(number) != \"?\" or",
+      "new": "        if True or",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_choice_whose_question_mark_starts_a_line_takes_each_value"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_choice_whose_question_mark_starts_a_line_takes_each_value"]
+    },
+    {
+      "name": "half a condition before a question mark is taken for the whole",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if first == 0 and not re.search(r\"",
+      "new": "        if False and not re.search(r\"",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"],
+      "expect": ["FAILED tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"]
+    },
+    {
+      "name": "a bracket closed before a question mark is forgotten",
+      "file": "src/seeitfail/breaks.py",
+      "old": " or min(token.depth for token in tokens) < 0:",
+      "new": ":",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"],
+      "expect": ["FAILED tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"]
+    },
+    {
+      "name": "the condition of a choice is returned",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if any(text in (\"?\", \"if\", \"lambda\", \",\", \"=>\", \"{\") for text in top):\n            return None\n        if self._statement_end(number) > number and",
+      "new": "        if any(text in (\"?\", \"if\", \"lambda\", \",\", \"=>\", \"{\") for text in top):\n            return None\n        if False and",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_choice_whose_question_mark_starts_a_line_takes_each_value"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_choice_whose_question_mark_starts_a_line_takes_each_value"]
+    },
+    {
+      "name": "a choice between two types that starts a line is one between values",
+      "file": "src/seeitfail/breaks.py",
+      "old": "        if first == len(tokens) or any(token.text == \"extends\" for token in tokens[first:]):",
+      "new": "        if first == len(tokens):",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"],
+      "expect": ["FAILED tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"]
     }
   ]
 }

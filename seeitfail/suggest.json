@@ -260,7 +260,7 @@
     {
       "name": "a build that still holds a break goes unnoticed",
       "file": "src/seeitfail/cli.py",
-      "old": "        unrestored = _unrestored(cmd, root / cwd)",
+      "old": "        unrestored = _unrestored(cmd, root / cwd, shown)",
       "new": "        unrestored = \"\"",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_command_that_may_hold_a_build_runs_again_on_the_restored_code"],
       "expect": ["FAILED tests/test_suggest.py::test_a_command_that_may_hold_a_build_runs_again_on_the_restored_code"]
@@ -328,6 +328,14 @@
       "new": "    except ZeroDivisionError as exc:  # a file, or",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_file_that_cannot_be_written_proves_nothing"],
       "expect": ["FAILED tests/test_suggest.py::test_a_file_that_cannot_be_written_proves_nothing"]
+    },
+    {
+      "name": "the command loses its quotes where it is shown",
+      "file": "src/seeitfail/cli.py",
+      "old": "    shown = f\"`{args.cmd.strip()}`\"",
+      "new": "    shown = f\"`{chr(32).join(cmd)}`\"",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_the_command_is_shown_as_you_typed_it"],
+      "expect": ["FAILED tests/test_suggest.py::test_the_command_is_shown_as_you_typed_it"]
     }
   ]
 }

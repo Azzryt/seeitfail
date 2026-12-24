@@ -105,7 +105,22 @@ def test_a_condition_over_several_lines_is_known_by_its_exit():
         ("a.js", "if ((m = match(x))) {", "if ((m = match(x)) && false) {", None),
         ("a.py", "elif same(a, strict=True):", "elif False:", None),
         # The end of a type is the condition's as well.
-        ("a.dart", "if (this is Keys<T>) {", "if (false) {", "if (true) {"),
+        ("a.cc", "if (this == Keys<T>) {", "if (0) {", "if (1) {"),
+        # What a compiler learns from a condition, it goes on learning.
+        (
+            "a.dart",
+            "if (x is Keys<T>) {",
+            "if (x is Keys<T> && false) {",
+            "if (x is Keys<T> || true) {",
+        ),
+        ("a.kt", "if (x == null) {", "if (x == null && false) {", "if (x == null || true) {"),
+        (
+            "a.java",
+            "if (x instanceof Key k && k.a()) {",
+            "if ((x instanceof Key k && k.a()) && false) {",
+            "if ((x instanceof Key k && k.a()) || true) {",
+        ),
+        ("a.java", "while (a < b) {", "while (a < b && false) {", None),
     ],
 )
 def test_a_condition_is_made_never_true_and_always_true(name, line, never, always):
@@ -146,6 +161,7 @@ def test_what_happens_unless_a_condition_holds_is_turned_the_other_way():
         ("a.ts", "type A<T> = T extends B ? C : D;"),
         ("a.ts", "  [k in keyof T]: undefined extends T[k] ? never : k;"),
         ("a.dart", "    if (dart.library.js_interop) 'web.dart';"),
+        ("a.dart", "if (x case Known(:final label) when label == y) {"),
     ],
 )
 def test_what_is_no_plain_condition_is_not_made_one(name, line):
@@ -188,6 +204,52 @@ def test_a_choice_of_two_values_takes_each_in_turn(name, line, never, always):
         (breaks.BRANCH, never),
         (breaks.BRANCH, always),
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "line", "never"),
+    [
+        ("a.dart", "  return a > 3\n      ? b\n      : c;\n", 1, "return false"),
+        ("a.ts", "const x =\n  a && f(b)\n    ? b\n    : c;\n", 2, "false"),
+        ("a.js", "f(a, b > 3\n  ? b\n  : c);\n", 1, "f(a, false"),
+    ],
+)
+def test_a_choice_whose_question_mark_starts_a_line_takes_each_value(name, text, line, never):
+    found = edits(name, text, line)
+    assert found["the condition is never true"] == never
+    assert "the condition is always true" in found
+    # What it decides between is returned, not the condition.
+    assert not [what for what in found if what.startswith("returns")]
+
+
+def test_half_a_condition_before_a_question_mark_is_none():
+    assert "the condition is never true" not in edits("a.js", "x = a &&\n  b\n  ? c\n  : d;\n", 2)
+    assert "the condition is never true" not in edits("a.js", "x = f(a,\n  b)\n  ? c\n  : d;\n", 2)
+    assert edits("a.ts", "function f(): A extends B\n    ? C\n    : D {\n", 1) == {}
+    assert "returns False" in edits("a.py", "def f():\n    return a == b\n\n\nif x:\n    y()\n", 2)
+
+
+@pytest.mark.parametrize(
+    ("name", "line", "last"),
+    [
+        ("a.dart", "if (x == null) return a;", ["the condition is never true"]),
+        ("a.kt", "if (x !is Key) return a", ["the condition is never true"]),
+        ("a.dart", "if (x is Key) {", ["the condition is always true"]),
+        (
+            "a.dart",
+            "if (x != null && x.a) {",
+            ["the condition is always true", "without x != null"],
+        ),
+        ("a.java", "if (x instanceof Key k && k.a) {", ["without x instanceof Key k"]),
+        ("a.java", "if (x == null || y) {", []),
+        # A member teaches nothing, and JavaScript has no compiler to refuse it.
+        ("a.dart", "if (x.a != null && x.a.b) {", []),
+        ("a.js", "if (x != null && x.a) {", []),
+    ],
+)
+def test_an_edit_the_compiler_will_most_likely_refuse_comes_last(name, line, last):
+    found = breaks.find(name, line, {0})
+    assert [item.what for item in found if item.weight == breaks.REFUSED] == last
 
 
 def test_a_choice_over_several_lines_is_known_by_the_line_below_its_condition():

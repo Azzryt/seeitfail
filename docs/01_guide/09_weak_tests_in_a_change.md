@@ -10,6 +10,7 @@ was paid:
 ```console
 $ seeitfail suggest --cmd "pytest tests/test_refunds.py"
 left alone tests/test_refunds.py: a test file
+`pytest tests/test_refunds.py` runs once on the untouched code first
 `pytest tests/test_refunds.py` passes on the untouched code, in 0.6 s; 9 edits to try, a run each: about 5.4 s
 CAUGHT billing/refunds.py, line 12: the condition is never true: FAILED tests/test_refunds.py::test_refund_needs_approval - Failed: DID NOT RA...
 MISSED billing/refunds.py, line 14: the condition is never true
@@ -48,6 +49,10 @@ you are in. It runs once for each edit, so name the tests that cover the change
 rather than the whole suite. A test that is not run cannot notice anything. With
 pytest, `-x` saves time: one failing test is all an edit needs.
 
+The command is one program and what it is given. It does not go through a
+shell, so `&&`, a pipe or a variable set in front of it needs one:
+`--cmd "sh -c 'cd web && npm test'"`, or a script.
+
 ## What it tries
 
 Each edit takes away one thing a line does:
@@ -64,9 +69,15 @@ Each edit takes away one thing a line does:
 | A limit moves by one | `days > 30` becomes `days >= 30` | No test tries the exact limit. |
 
 It reads Python, JavaScript, TypeScript, Go, Rust, Java, Kotlin, C#, Swift,
-Dart, Ruby, PHP, C and C++. Comments, strings, imports, assertions and
-decorators are left alone. So are tests, docs, generated code and files in any
-other language, and each file left alone is listed.
+Dart, Ruby, PHP, C and C++. Comments, strings, imports, assertions,
+decorators and the types TypeScript declares are left alone. So are tests,
+docs, generated code, links to other files and files in any other language,
+and each file left alone is listed.
+
+Where a compiler needs the condition itself, the edit keeps it: `if err != nil`
+becomes `if err != nil && false` in Go, and `if (x is Card)` becomes
+`if (x is Card && false)` in Dart. An edit the compiler will most likely
+refuse is tried last.
 
 A call, a sum or an assignment on a line of its own is not tried. When every
 edit is caught, that says something about the lines that were tried, and nothing

@@ -78,9 +78,13 @@ def test_an_interrupt_waits_while_the_file_is_changed_or_put_back(
 
     monkeypatch.setattr(pathlib.Path, "write_bytes", interrupted)
     before = signal.getsignal(signal.SIGINT)
+    started = False
     with pytest.raises(KeyboardInterrupt), edit.applied(path, b"original", b"changed"):
+        started = True
         if already:
             signal.raise_signal(signal.SIGINT)
+    # One that came before the run is no reason to sit through it.
+    assert started is ("original" in when)
     assert path.read_bytes() == b"original"
     assert list(temp_folder.iterdir()) == []
     assert signal.getsignal(signal.SIGINT) is before

@@ -510,7 +510,7 @@ def _suggest(args: argparse.Namespace) -> int:
     # The command runs where you typed it, as it would without seeitfail.
     here = pathlib.Path.cwd().resolve()
     cwd = here.relative_to(root).as_posix() if here.is_relative_to(root) and here != root else ""
-    shown = f"`{' '.join(cmd)}`"
+    shown = f"`{args.cmd.strip()}`"  # with its quotes, as you typed it
     progress = colour.for_stream(sys.stderr)
 
     def say(line: str) -> None:
@@ -554,7 +554,7 @@ def _suggest(args: argparse.Namespace) -> int:
                 say(str(tried))
         finally:
             _show_missed(found)  # also when you stop it: each was found
-        unrestored = _unrestored(cmd, root / cwd)
+        unrestored = _unrestored(cmd, root / cwd, shown)
     paint = colour.for_stream(sys.stdout)
     kinds = collections.Counter(tried.kind for tried in found)
     good = bool(kinds[run.CAUGHT]) and not kinds[run.MISSED] and not unrestored
@@ -586,18 +586,14 @@ def _show_missed(found: list[suggest.Tried]) -> None:
         print(flush=True)
 
 
-def _unrestored(cmd: tuple[str, ...], cwd: pathlib.Path) -> str:
+def _unrestored(cmd: tuple[str, ...], cwd: pathlib.Path, shown: str) -> str:
     """Run [cmd] on the restored code when it may still hold a broken build: what to say if so."""
     if not runners.restore_run_needed(cmd):
         return ""
     again = process.run(cmd, cwd)
     if again.code == 0:
         return ""
-    return str(
-        run.Verdict(
-            run.UNRESTORED, f"`{' '.join(cmd)}`", f"fails on the restored code: {again.summary}"
-        )
-    )
+    return str(run.Verdict(run.UNRESTORED, shown, f"fails on the restored code: {again.summary}"))
 
 
 def _keep(out: pathlib.Path, change: str, found: list[suggest.Tried]) -> None:

@@ -458,6 +458,12 @@ def test_a_command_that_needs_a_shell_is_refused_and_says_so(tmp_path, capsys, c
     assert runs(root) == 0
 
 
+def test_the_command_is_shown_as_you_typed_it(tmp_path, capsys):
+    typed = f'"{sys.executable}" -c "import refunds; print(1)"'
+    cli.main(["suggest", "--root", str(repo(tmp_path)), "--cmd", typed, "--limit", "1"])
+    assert f"`{typed}` passes on the untouched code" in capsys.readouterr().err
+
+
 def test_a_file_that_cannot_be_written_proves_nothing(tmp_path, capsys, monkeypatch):
     root = repo(tmp_path)
     written = pathlib.Path.write_bytes

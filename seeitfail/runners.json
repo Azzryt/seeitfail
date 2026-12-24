@@ -352,6 +352,14 @@
       "new": "    return False",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_command_it_does_not_know_may_hold_any_runners_compile_error"],
       "expect": ["FAILED tests/test_runners.py::test_a_command_it_does_not_know_may_hold_any_runners_compile_error"]
+    },
+    {
+      "name": "a conftest that does not load is a failing command",
+      "file": "src/seeitfail/runners.py",
+      "old": "|^ImportError while loading conftest",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_compile_error_is_told_apart_from_a_failing_test"],
+      "expect": ["FAILED tests/test_runners.py::test_a_compile_error_is_told_apart_from_a_failing_test"]
     }
   ]
 }

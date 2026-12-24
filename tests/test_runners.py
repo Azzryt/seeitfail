@@ -230,6 +230,7 @@ def test_junit_reports_written_before_the_run_are_not_read(tmp_path):
         "go-build-failed",
         "go-test-failed",
         "pytest-collection-error",
+        "pytest-conftest-error",
         "pytest-test-failed",
         "jest-suite-failed",
         "jest-test-failed",

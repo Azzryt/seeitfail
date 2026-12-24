@@ -23,8 +23,8 @@ from dataclasses import dataclass
 # branch or a guard that can go; a returned value that can be another; a branch
 # that can always be taken; a comparison that can give the opposite answer; one
 # side of an "and" or an "or" that can go; a true that can be false; and a limit
-# no test tries.
-BRANCH, VALUE, ALWAYS, COMPARISON, CLAUSE, TRUTH, LIMIT = range(7)
+# no test tries.  Last comes an edit that the compiler will most likely refuse.
+BRANCH, VALUE, ALWAYS, COMPARISON, CLAUSE, TRUTH, LIMIT, REFUSED = range(8)
 
 # How far a guard's exit may stand from its condition for the two to be shown together.
 _NEAR = 5
@@ -70,6 +70,11 @@ class _Language:
     truth: tuple[str, str] = ("false", "true")
     uses_all: bool = False
     """Whether a variable nothing uses is an error, so that an edit has to go on using it."""
+    learns: bool = False
+    """Whether the compiler learns from a condition what a variable holds where it is true or
+    false, so that a condition made always true or never has to go on asking it."""
+    refuses: bool = False
+    """Whether it refuses the code that relies on what a condition gone would have told it."""
     joins: tuple[str, ...] = ("&&", "||")
     """What joins two conditions.  Where a word does not, ``or`` is a name, as in ``a.or(b)``."""
 
@@ -144,12 +149,18 @@ _DART = _Language(
         _SLASHES, r"\br'[^'\n]*'", r'\br"[^"\n]*"', _TRIPLE, _TRIPLE_SINGLE, _DOUBLE, _SINGLE
     ),
     returns=_TYPE_BEFORE,
+    learns=True,
+    refuses=True,
 )
 _C_SHARP = _Language(
-    _non_code(_SLASHES, r'@"(?:""|[^"])*"', _TRIPLE, _DOUBLE, _CHARACTER), returns=_TYPE_BEFORE
+    _non_code(_SLASHES, r'@"(?:""|[^"])*"', _TRIPLE, _DOUBLE, _CHARACTER),
+    returns=_TYPE_BEFORE,
+    learns=True,
 )
-_JAVA = _Language(_non_code(_SLASHES, _TRIPLE, _DOUBLE, _CHARACTER), returns=_TYPE_BEFORE)
-_KOTLIN = dataclasses.replace(_JAVA, returns=_TYPE_AFTER)
+_JAVA = _Language(
+    _non_code(_SLASHES, _TRIPLE, _DOUBLE, _CHARACTER), returns=_TYPE_BEFORE, learns=True
+)
+_KOTLIN = dataclasses.replace(_JAVA, returns=_TYPE_AFTER, refuses=True)
 # C had no true or false of its own before C23.
 _C = _Language(_non_code(_SLASHES, _DOUBLE, _CHARACTER), truth=("0", "1"), returns=_TYPE_BEFORE)
 
@@ -481,7 +492,7 @@ class _Source:
         for start, end, breaks in self._sides(number, tokens):
             covered.append((start, end))
             yield from breaks
-        value = self._boolean_return(tokens)
+        value = self._boolean_return(number, tokens)
         if value:
             covered.append(value)
         loops = tokens[0].text in ("for", "while")  # one turned round may never end
@@ -522,7 +533,23 @@ class _Source:
                 continue
             if condition:
                 found.append(condition)
-        return found
+        condition = self._before_choice_below(number, tokens)
+        return [*found, condition] if condition else found
+
+    def _before_choice_below(self, number: int, tokens: list[_Token]) -> _Condition | None:
+        """The condition that ends line [number], when the ``?`` that asks it starts the next."""
+        if self._next_word(number) != "?" or min(token.depth for token in tokens) < 0:
+            return None
+        depth = tokens[-1].depth
+        first = len(tokens)
+        while first and not _is_edge(tokens[first - 1], depth):
+            first -= 1
+        if first == len(tokens) or any(token.text == "extends" for token in tokens[first:]):
+            return None
+        above = next((self.code[n] for n in range(number - 1, -1, -1) if self.code[n].strip()), "")
+        if first == 0 and not re.search(r"(?:[=(,:{\[;?]|=>|\breturn)\s*$", above):
+            return None  # it goes on from the line above
+        return _Condition(tokens[first].start, len(self.code[number].rstrip()), "choice")
 
     def _after_word(self, number: int, tokens: list[_Token], at: int) -> _Condition | None:
         """The condition after the ``if`` or the like at [at], when it ends on line [number]."""
@@ -572,6 +599,8 @@ class _Source:
             apart = ("let", "var", "case", ",", *_GIVES)
             if any(token.depth == depth and token.text in apart for token in inner):
                 return None
+        if self.language is _DART and any(token.text == "case" for token in inner):
+            return None  # it takes a value apart
         if not inner or (word == "while" and len(inner) == 1 and inner[0].text in _TRUTH):
             return None
         decides = "block"
@@ -621,8 +650,13 @@ class _Source:
         new = self.language.truth[truth]
         # Python's "=" inside a condition names an argument; elsewhere it sets a variable.
         sets = (":=",) if self.language is _PYTHON else ("=", ":=")
-        if self.language.uses_all or any(token.text in sets for token in inner):
+        keeps = self.language.uses_all or (self.language.learns and _learnt(text))
+        # Java refuses the body of a loop that plainly never runs.
+        keeps = keeps or (condition.decides == "loop" and self.language is _JAVA)
+        if keeps or any(token.text in sets for token in inner):
             new = self._held(text, inner, truth)
+        if self.language.refuses and _unlearnt(text, truth):
+            weight = REFUSED
         said = "always" if truth else "never"
         return dataclasses.replace(
             _on_line(
@@ -711,7 +745,7 @@ class _Source:
         value = [token for token in tokens[1:] if token.text != ";"]
         if not value:
             return []
-        if self._boolean_return(tokens):
+        if self._boolean_return(number, tokens):
             return self._others(
                 self.raw[number][value[0].start : value[-1].end], self.language.truth
             )
@@ -724,6 +758,8 @@ class _Source:
             return [zero if re.search(r"[1-9]", last) else one]
         # A condition or a truth value has edits of its own, which say more.
         if first in _TRUTH or any(token.text in ("if", "?") for token in value):
+            return []
+        if self._statement_end(number) > number and self._next_word(number) in ("?", "if"):
             return []
         nothing = self.language.nothing
         if nothing:
@@ -777,7 +813,7 @@ class _Source:
             opens, closes = self._header(number)
         return ""
 
-    def _boolean_return(self, tokens: list[_Token]) -> tuple[int, int] | None:
+    def _boolean_return(self, number: int, tokens: list[_Token]) -> tuple[int, int] | None:
         """Where the value of a ``return`` that gives true or false stands, as in ``return a == b``.
 
         None for any other line, and for a ``true`` on its own.
@@ -788,6 +824,8 @@ class _Source:
         top = [token.text for token in value if token.depth == tokens[0].depth]
         if any(text in ("?", "if", "lambda", ",", "=>", "{") for text in top):
             return None
+        if self._statement_end(number) > number and self._next_word(number) in ("?", "if"):
+            return None  # a choice, whose condition this is
         # Where any value can stand for true, "a or b" may give back either.
         strict = not self.language.nothing and any(text in self.language.joins for text in top)
         if strict or top[0] in ("not", "!") or any(text in _TURNED for text in top):
@@ -851,9 +889,15 @@ class _Source:
             new = line[: tie.start].rstrip() + line[end:]
             if not line[: tie.start].strip():
                 new = line[: tie.start] + line[end:].lstrip()
+        weight = CLAUSE
+        rest = f"{line[:start]} {line[end:]}"
+        if self.language.learns and any(
+            re.search(rf"(?<![.\w]){re.escape(name)}\b", rest) for name in _learnt(text)
+        ):
+            weight = REFUSED
         side = " ".join(text.split())
         what = f"without {side if len(side) <= _MOST_NAMED else side[: _MOST_NAMED - 3] + '...'}"
-        yield _on_line(number, new, CLAUSE, what, f"no test fails without `{side}`", (start, end))
+        yield _on_line(number, new, weight, what, f"no test fails without `{side}`", (start, end))
 
     def _reach(self, tokens: list[_Token], at: int, step: int) -> int:
         """The last token of the expression around [at], going left or right from it."""
@@ -934,6 +978,30 @@ def _on_line(
 ) -> Break:
     """An edit that makes line [number] read [new], and touches nothing else."""
     return Break(number, number, new.rstrip(), weight, what, means, (number, number), span)
+
+
+# A question whose answer tells a compiler what a variable holds: what it asks about, or the name
+# it gives the answer.
+_ASKED = re.compile(
+    r"(?<![.\w])(\w+) (?:[!=]= null|(?=!?is!? |instanceof ))|\bnull [!=]= (\w+)"
+    r"|\b(?:is|instanceof) [\w.<>?]+ (\w+)"
+)
+
+
+def _learnt(text: str) -> set[str]:
+    """The variables that [text], a condition, tells a compiler about."""
+    return {name for found in _ASKED.findall(text) for name in found if name}
+
+
+def _unlearnt(text: str, truth: bool) -> bool:
+    """Whether [text], made [truth], tells nothing any more to the code that relies on it.
+
+    Made always true it says no longer that a value is of a type, and made
+    never true no longer that the code after a guard has one.
+    """
+    if truth:
+        return re.search(r"(?<![.\w])\w+ (?:!= null|is )", text) is not None
+    return re.search(r"(?<![.\w])\w+ (?:== null|is! |!is )", text) is not None
 
 
 def _before_choice(tokens: list[_Token], at: int, code: str) -> _Condition | None:
