@@ -324,8 +324,8 @@
     {
       "name": "a file that cannot be written ends the whole run",
       "file": "src/seeitfail/run.py",
-      "old": "    except OSError as exc:  # a file, or",
-      "new": "    except ZeroDivisionError as exc:  # a file, or",
+      "old": "    except OSError as exc:\n        if written:\n            raise",
+      "new": "    except OSError as exc:\n        if True:\n            raise",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_file_that_cannot_be_written_proves_nothing"],
       "expect": ["FAILED tests/test_suggest.py::test_a_file_that_cannot_be_written_proves_nothing"]
     },
