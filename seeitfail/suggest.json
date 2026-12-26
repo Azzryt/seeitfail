@@ -344,6 +344,14 @@
       "new": "",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_a_commit_whose_lines_have_all_changed_since_is_said_to_be"],
       "expect": ["FAILED tests/test_suggest.py::test_a_commit_whose_lines_have_all_changed_since_is_said_to_be"]
+    },
+    {
+      "name": "the tests in a Rust file are broken like its code",
+      "file": "src/seeitfail/suggest.py",
+      "old": "            lines -= tests\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_suggest.py::test_the_tests_in_a_rust_file_are_never_broken"],
+      "expect": ["FAILED tests/test_suggest.py::test_the_tests_in_a_rust_file_are_never_broken"]
     }
   ]
 }

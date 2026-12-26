@@ -113,8 +113,9 @@ For Dart, Jest, Vitest and node --test the whole test file runs, and only the
 failures of the tests the commit changed, each matched by its whole name,
 become `expect` lines. Some changes belong to no test with a name: a table
 the tests read, a helper beside them, or a test whose title is worked out as
-it runs, such as one from `test.each` or one named `'caps $amount'` in Dart. When a file holds such a change, any
-failure in the commit's test files counts.
+it runs, such as one from `test.each`, or one named `'caps $amount'` in Dart.
+When a file holds such a change, any failure in the commit's test files
+counts.
 
 To start the runner your own way, give `--cmd`. The tests are added after
 it:

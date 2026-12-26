@@ -170,6 +170,25 @@ def test_tests_and_docs_and_files_it_cannot_read_are_left_alone(tmp_path):
     ]
 
 
+def test_the_tests_in_a_rust_file_are_never_broken(tmp_path):
+    tests = (
+        "\n#[cfg(test)]\nmod tests {\n"
+        "    #[test]\n    fn caps() {\n        assert!(1 > 0);\n    }\n}\n"
+    )
+    root = repo(tmp_path, after=None)
+    commit(root, {"src/paid.rs": "fn paid() -> bool {\n    1 > 0\n}\n"}, "paid")
+    (root / "src/paid.rs").write_text(
+        "fn paid() -> bool {\n    1 > 0\n}\n" + tests, encoding="utf-8"
+    )
+    (root / "src/due.rs").write_text("fn due() -> bool {\n    1 > 0\n}\n" + tests, encoding="utf-8")
+
+    plan = suggest.plan(root)
+
+    assert {edit.line for edit in plan.edits} == {2}
+    assert {edit.mutation.file for edit in plan.edits} == {"src/due.rs"}
+    assert plan.skipped == ["src/paid.rs: only its tests changed"]
+
+
 def test_a_link_is_left_alone(tmp_path):
     # What it leads to may be outside the repository, where nothing is this change's to break.
     root = repo(tmp_path, None)

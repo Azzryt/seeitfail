@@ -72,8 +72,8 @@ Each edit takes away one thing a line does:
 It reads Python, JavaScript, TypeScript, Go, Rust, Java, Kotlin, C#, Swift,
 Dart, Ruby, PHP, C and C++. Comments, strings, imports, assertions,
 decorators and the types TypeScript declares are left alone. So are tests,
-docs, generated code, links to other files and files in any other language,
-and each file left alone is listed.
+also those inside a Rust file of code, docs, generated code, links to other
+files and files in any other language, and each file left alone is listed.
 
 Where a compiler needs the condition itself, the edit keeps it: `if err != nil`
 becomes `if err != nil && false` in Go, and `if (x is Card)` becomes

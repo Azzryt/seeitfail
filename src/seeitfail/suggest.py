@@ -14,7 +14,7 @@ import pathlib
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from seeitfail import breaks, diff, run, runners, trial
+from seeitfail import breaks, diff, run, runners, rust, trial
 from seeitfail.breaks import Break
 from seeitfail.diff import Change
 from seeitfail.spec import Mutation
@@ -117,6 +117,13 @@ def plan(root: pathlib.Path, commit: str | None = None, since: str | None = None
             lines = diff.still_there(root, sha, change.path, lines)
             if not lines:
                 skipped.append(f"{change.path}: every line it wrote there has changed since")
+                continue
+        if change.path.endswith(".rs"):
+            # A Rust file can hold the tests of its own code.
+            tests = lines & rust.test_lines(text)
+            lines -= tests
+            if tests and not "".join(text.split("\n")[line] for line in lines).strip():
+                skipped.append(f"{change.path}: only its tests changed")
                 continue
         # A file that does not parse as it is may be in a newer Python than this one.
         parsed = breaks.parses(change.path, text)
