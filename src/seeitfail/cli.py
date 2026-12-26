@@ -481,7 +481,7 @@ def _command(text: str) -> list[str]:
     if re.match(r"\w+=", words[0]) or not _SHELL.isdisjoint(words):
         raise UsageError(
             "--cmd runs one program, without a shell: put a command line with &&, a pipe or a "
-            "variable in a script, or in quotes after sh -c"
+            "variable in a script, or, where sh is on PATH, in quotes after sh -c"
         )
     return words
 

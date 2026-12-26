@@ -51,7 +51,8 @@ pytest, `-x` saves time: one failing test is all an edit needs.
 
 The command is one program and what it is given. It does not go through a
 shell, so `&&`, a pipe or a variable set in front of it needs one:
-`--cmd "sh -c 'cd web && npm test'"`, or a script.
+`--cmd "sh -c 'cd web && npm test'"`, or a script. Windows has no `sh` of its
+own: this works there only where something, such as Git, has put one on PATH.
 
 ## What it tries
 
