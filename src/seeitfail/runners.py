@@ -21,7 +21,7 @@ import re
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
 
-from seeitfail import process
+from seeitfail import process, rust
 from seeitfail.spec import Mutation, split_command
 
 FLUTTER = "flutter test"
@@ -251,6 +251,20 @@ def go_ran_a_test(output: str) -> bool:
     return (_GO_PASSED if text == "\n".join(output.splitlines()) else _GO_STARTED).search(
         text
     ) is not None
+
+
+_CARGO_PASSED = re.compile(r"^test result: ok\. [1-9]\d* passed", re.M)
+
+
+def ran_a_test(cmd: str | Sequence[str], output: str) -> bool:
+    """Whether [cmd], which passed and printed [output], ran any test, where that can be told.
+
+    go test and cargo test pass when they find none; the others say so by failing.
+    """
+    runner = kind(cmd)
+    if runner == GO:
+        return go_ran_a_test(output)
+    return runner != CARGO or _CARGO_PASSED.search(output) is not None
 
 
 def printed_by(line: str) -> str:
@@ -612,19 +626,14 @@ def _junit_names(
 
 
 _CARGO_FAILED_TEST = re.compile(r"^test (?P<path>\S+) \.\.\. FAILED$")
-_RUST_TEST = re.compile(
-    r"^\s*#\[\s*test\s*\]\s*(?:#\[[^\]]*\]\s*)*"
-    r"(?:pub(?:\([^)]*\))?\s+)?fn\s+(?P<name>\w+)\b",
-    re.M,
-)
 
 
 def cargo_stale_names(mutation: Mutation, root: pathlib.Path) -> list[str]:
-    """Each failed test a ``cargo test`` mutation expects that no ``#[test]`` names."""
+    """Each failed test a ``cargo test`` mutation expects that no test of the crate is named."""
     if kind(mutation.cmd) != CARGO:
         return []
     expected = [
-        match["path"].rsplit("::", 1)[-1]
+        match["path"].split("::")
         for text in mutation.expect
         if (match := _CARGO_FAILED_TEST.fullmatch(text.strip()))
     ]
@@ -654,7 +663,10 @@ def cargo_stale_names(mutation: Mutation, root: pathlib.Path) -> list[str]:
         for path in folder.rglob("*.rs")
         for name in _rust_test_names(path)
     }
-    return [f'no test is named "{name}"' for name in expected if name not in declared]
+    if "" in declared:
+        return []  # A macro of the crate's own makes up the names of its tests.
+    # A test that runs once for each of its cases prints their names after its own.
+    return [f'no test is named "{path[-1]}"' for path in expected if declared.isdisjoint(path[-2:])]
 
 
 def _rust_test_names(path: pathlib.Path) -> frozenset[str]:
@@ -664,7 +676,7 @@ def _rust_test_names(path: pathlib.Path) -> frozenset[str]:
 
 @functools.cache
 def _read_rust_test_names(path: pathlib.Path, _mtime: int, _size: int) -> frozenset[str]:
-    return frozenset(_RUST_TEST.findall(path.read_text(encoding="utf-8", errors="replace")))
+    return rust.names(path.read_text(encoding="utf-8", errors="replace"))
 
 
 def pytest_stale_names(mutation: Mutation, root: pathlib.Path) -> list[str]:

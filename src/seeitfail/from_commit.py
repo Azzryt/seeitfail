@@ -21,7 +21,7 @@ import pathlib
 import re
 from collections.abc import Callable, Sequence, Set
 
-from seeitfail import diff, process, run, runners, touched, trial
+from seeitfail import diff, process, run, runners, rust, touched, trial
 from seeitfail.diff import Change, ChangeError
 from seeitfail.spec import Mutation
 
@@ -30,20 +30,32 @@ from seeitfail.spec import Mutation
 _JOIN = 6
 
 # The runners from-commit can point at single tests, and the files each runs.
-_SELECTABLE = (runners.PYTEST, runners.GO, runners.JEST, runners.VITEST, runners.NODE)
 _JS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
 _LANGUAGE = {
     runners.PYTEST: (".py",),
     runners.GO: (".go",),
+    runners.CARGO: (".rs",),
     runners.JEST: _JS,
     runners.VITEST: _JS,
     runners.NODE: _JS,
 }
 
-_CHOOSES = "from-commit can choose single tests for pytest, go test, Jest, Vitest and node --test"
-# The clean run built whatever these runners need, so an undone hunk that runs
-# this many seconds, or ``run.HANG_FACTOR`` times as long, hangs.  Go compiles
-# each hunk anew, and gets the longer time ``seeitfail run`` gives.
+# What marks the folder a runner starts in; pytest starts in the root.
+_PROJECT = {
+    runners.GO: "go.mod",
+    runners.CARGO: "Cargo.toml",
+    runners.JEST: "package.json",
+    runners.VITEST: "package.json",
+    runners.NODE: "package.json",
+}
+
+_CHOOSES = (
+    "from-commit can choose single tests for pytest, go test, cargo test, "
+    "Jest, Vitest and node --test"
+)
+# The clean run built whatever most runners need, so an undone hunk that runs
+# this many seconds, or ``run.HANG_FACTOR`` times as long, hangs.  Those that
+# compile each hunk anew get the longer time ``seeitfail run`` gives.
 _HANG_FLOOR = 60.0
 
 
@@ -118,9 +130,19 @@ def build(
     say = report or (lambda line: None)
     sha, short, subject = diff.commit(root, commit)
     changes = diff.of_commit(root, sha)
-    if not any(diff.kind(change.path) == "code" for change in changes):
+    # A Rust file can hold the tests of its own code: it is both.
+    inside = {change.path for change in changes if _tests_inside(change)}
+    alone = [_code_alone(change) if change.path in inside else change for change in changes]
+    if not any(
+        diff.kind(change.path) == "code" and (change.ranges or change.path not in inside)
+        for change in alone
+    ):
         raise ChangeError(f"commit {short} changes no code, so there is no fix to undo")
-    tests = [change for change in changes if diff.kind(change.path) == "test" and change.text]
+    tests = [
+        change
+        for change in changes
+        if change.text and (diff.kind(change.path) == "test" or change.path in inside)
+    ]
     if not tests:
         raise ChangeError(
             f"commit {short} changes no test file, so there is no test to read a failure from"
@@ -140,17 +162,17 @@ def build(
             f"{shown} fails even with the fix in place, so its failures cannot be told "
             f"apart from the fix's: {runners.why(chosen.cmd, clean)}"
         )
-    if chosen.runner == runners.GO and not runners.go_ran_a_test(clean.output):
+    if not runners.ran_a_test(chosen.cmd, clean.output):
         raise ChangeError(f"{shown} runs no test, so there is no failure to read")
     say(f"{shown} passes with the fix in place")
     timeout = run.hang_limit(clean.seconds)
-    if chosen.runner != runners.GO:
+    if not runners.builds(chosen.cmd):
         timeout = max(_HANG_FLOOR, run.HANG_FACTOR * clean.seconds)
 
-    shared = _shared(changes) - chosen.asks
+    shared = _shared(alone) - chosen.asks
     skipped = [f"{name}: a test that is not there any more" for name in chosen.gone]
     outcomes: list[Outcome] = []
-    for change in changes:
+    for change in alone:
         kind = diff.kind(change.path)
         if not change.text:
             skipped.append(f"{change.path}: not UTF-8 text")
@@ -167,6 +189,9 @@ def build(
             )
             outcomes.append(outcome)
             say(str(outcome))
+            continue
+        if change.path in inside and not change.ranges:
+            skipped.append(f"{change.path}: only its tests changed")
             continue
         undone: list[Hunk | Outcome] = []
         for item in _hunks(change, diff.now(root, change.path)):
@@ -236,6 +261,21 @@ def _try(
         )
         return Outcome(hunk.file, hunk.line, reason=reason)
     return Outcome(hunk.file, hunk.line, mutation=tried.mutation)
+
+
+def _tests_inside(change: Change) -> bool:
+    """Whether [change] added or changed tests that stand in a file of code, as Rust's may."""
+    if not change.path.endswith(".rs") or diff.kind(change.path) != "code" or not change.after:
+        return False
+    return not diff.written(change).isdisjoint(rust.test_lines(change.after))
+
+
+def _code_alone(change: Change) -> Change:
+    """[change] without what it did to the tests in its file, so that they stay as they are."""
+    if change.before is None or change.after is None:
+        return change
+    before, ranges = rust.without_tests(change.before, change.after, change.ranges)
+    return dataclasses.replace(change, before=before, ranges=ranges)
 
 
 def _words(text: str) -> set[str]:
@@ -330,7 +370,7 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
     present = [change for change in changes if change.after is not None]
     if prefix is not None:
         runner = runners.kind(list(prefix))
-        if runner not in _SELECTABLE:
+        if runner not in _LANGUAGE:
             raise ChangeError(f"{_CHOOSES}, and `{' '.join(prefix)}` runs none of those")
     else:
         found = {_runner_for(root, change.path) for change in present} - {""}
@@ -346,7 +386,7 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
     files = [
         change
         for change in present
-        if change.path.endswith(_LANGUAGE[runner]) and _runnable(change, runner)
+        if change.path.endswith(_LANGUAGE[runner]) and _runnable(root, change, runner)
     ]
     if not files:
         raise ChangeError(f"the commit changes no test file that {runner} runs")
@@ -365,6 +405,12 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
         gone += [f"{change.path}, {name}" for name in found if name not in left]
         if found and not left:
             continue
+        if runner == runners.CARGO:
+            words, module = rust.target(root / cwd, local)
+            selected += [word for word in words if word not in selected]
+            if module:
+                # The module is a name for all of the file's tests.
+                left = [f"{module}::{name}" for name in left] or [module]
         # A test whose name only its run tells, or a table beside the tests.
         any_of_them = not left or "" in left
         whole = whole or any_of_them
@@ -378,15 +424,18 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
             package = "." if folder == "." else f"./{folder}"
             if package not in selected:
                 selected.append(package)
-        else:
+        elif runner != runners.CARGO:
             selected.append(local)
     if not selected:
         raise ChangeError(f"none of the tests the commit changed is there any more: {_few(gone)}")
     if runner == runners.GO and names and not whole:
         selected += ["-run", f"^({'|'.join(sorted(set(names)))})$"]
+    if runner == runners.CARGO and names and not whole:
+        selected += ["--", *sorted(set(names))]
     default = {
         runners.PYTEST: ("pytest",),
         runners.GO: ("go", "test"),
+        runners.CARGO: ("cargo", "test"),
         runners.JEST: ("npx", "jest"),
         runners.VITEST: ("npx", "vitest", "run"),
         runners.NODE: ("node", "--test"),
@@ -417,8 +466,10 @@ def _runner_for(root: pathlib.Path, path: str) -> str:
         return runners.PYTEST
     if path.endswith("_test.go"):
         return runners.GO
+    if path.endswith(".rs"):
+        return runners.CARGO
     if path.endswith(_JS):
-        folder = _package_folder(root, path)
+        folder = _package_folder(root, path, "package.json")
         try:
             data = json.loads((root / folder / "package.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -435,13 +486,17 @@ def _runner_for(root: pathlib.Path, path: str) -> str:
     return ""
 
 
-def _runnable(change: Change, runner: str) -> bool:
+def _runnable(root: pathlib.Path, change: Change, runner: str) -> bool:
     """Whether [change] is to a file of tests the runner runs, rather than of helpers for them."""
     path, name = change.path, pathlib.PurePosixPath(change.path).name
     if runner == runners.PYTEST:
         return name.startswith("test_") or name.endswith("_test.py")
     if runner == runners.GO:
         return name.endswith("_test.go")
+    if runner == runners.CARGO:
+        package = _package_folder(root, path, _PROJECT[runner])
+        local = pathlib.PurePosixPath(path).relative_to(package or ".").as_posix()
+        return bool(rust.target(root / package, local)[0])
     if re.search(r"(?:^|\.)(?:test|spec)\.[cm]?[jt]sx?$", name) or "__tests__" in path:
         return True
     # node --test runs any file it is given; one that declares a test is no helper.
@@ -449,11 +504,10 @@ def _runnable(change: Change, runner: str) -> bool:
 
 
 def _cwd(root: pathlib.Path, files: list[Change], runner: str) -> str:
-    """The folder the command runs in: the Go module's, the JS package's, or the root."""
-    if runner == runners.PYTEST:
+    """The folder the command runs in: the one of the Go module, crate or JS package, or [root]."""
+    if runner not in _PROJECT:
         return ""
-    marker = "go.mod" if runner == runners.GO else "package.json"
-    folders = {_package_folder(root, change.path, marker) for change in files}
+    folders = {_package_folder(root, change.path, _PROJECT[runner]) for change in files}
     if len(folders) > 1:
         raise ChangeError(
             f"the commit's tests are in {len(folders)} different projects "
@@ -463,7 +517,7 @@ def _cwd(root: pathlib.Path, files: list[Change], runner: str) -> str:
     return folders.pop()
 
 
-def _package_folder(root: pathlib.Path, path: str, marker: str = "package.json") -> str:
+def _package_folder(root: pathlib.Path, path: str, marker: str) -> str:
     """The nearest folder above [path], up to [root], that holds [marker]; empty for the root."""
     for folder in pathlib.PurePosixPath(path).parents:
         text = "" if folder.as_posix() == "." else folder.as_posix()

@@ -72,6 +72,14 @@
       "new": "        title = _NODE_MARK.sub(\"\", text)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_title_that_holds_what_a_runner_joins_names_with_is_still_found"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_title_that_holds_what_a_runner_joins_names_with_is_still_found"]
+    },
+    {
+      "name": "a Rust test whose name only holds the commit's counts",
+      "file": "src/seeitfail/trial.py",
+      "old": "        return any(f\"{path}::\".startswith(f\"{name}::\") for name in names)",
+      "new": "        return any(name in path for name in names)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_rust_test_is_the_commits_by_its_path_its_module_or_its_cases"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_rust_test_is_the_commits_by_its_path_its_module_or_its_cases"]
     }
   ]
 }

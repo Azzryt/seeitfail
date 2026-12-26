@@ -370,7 +370,7 @@ def test_a_runner_it_cannot_point_at_single_tests_is_refused(tmp_path):
     root = repo(tmp_path, {"refunds.py": FIXED, "tests/test_refunds.py": TEST + CAPPED})
 
     with pytest.raises(ChangeError, match="runs none of those"):
-        build(root, ("cargo", "test"))
+        build(root, ("mvn", "test"))
 
 
 def test_only_the_commits_own_tests_are_expected():
@@ -407,6 +407,123 @@ def test_go_tests_run_by_package_and_name(tmp_path):
 
     assert chosen.cmd == ("go", "test", "./billing", "-run", "^(TestCapped)$")
     assert chosen.cwd == ""
+
+
+RUST = "pub fn refund(amount: u32, paid: u32) -> u32 {\n    amount\n}\n"
+RUST_FIXED = RUST.replace("    amount\n", "    amount.min(paid)\n")
+RUST_TESTS = (
+    "\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n"
+    "    #[test]\n    fn part() {\n        assert_eq!(refund(5, 10), 5);\n    }\n"
+)
+RUST_CAPPED = "\n    #[test]\n    fn capped() {\n        assert_eq!(refund(15, 10), 10);\n    }\n"
+CRATE = {"Cargo.toml": '[package]\nname = "shop"\n'}
+
+
+def _cargo(monkeypatch, *failing: str, passed: int = 1) -> list[tuple[str, ...]]:
+    """Have cargo test fail [failing] wherever the fix is undone; returns the commands it ran."""
+    ran = []
+
+    def go(cmd, cwd, **kept):
+        ran.append(tuple(cmd))
+        broken = "min(paid)" not in (pathlib.Path(cwd) / "src/lib.rs").read_text(encoding="utf-8")
+        lines = [f"test {name} ... FAILED" for name in failing] if broken else []
+        result = "FAILED. 0" if lines else f"ok. {passed}"
+        output = "\n".join([*lines, f"test result: {result} passed; 0 failed", ""])
+        return process.Outcome(101 if lines else 0, output, 0.1)
+
+    monkeypatch.setattr(process, "run", go)
+    return ran
+
+
+def test_a_rust_fix_is_undone_with_the_tests_in_its_own_file_left_alone(tmp_path, monkeypatch):
+    root = repo(
+        tmp_path,
+        {"src/lib.rs": RUST_FIXED + RUST_TESTS + RUST_CAPPED + "}\n"},
+        before={**CRATE, "src/lib.rs": RUST + RUST_TESTS + "}\n"},
+    )
+    _cargo(monkeypatch, "tests::capped")
+
+    result = from_commit.build(root, "HEAD")
+
+    (mutation,) = result.mutations
+    assert len(result.outcomes) == 1
+    assert (mutation.old, mutation.new) == ("    amount.min(paid)", "    amount")
+    assert mutation.cmd == ("cargo", "test", "--lib", "--", "tests::capped")
+    assert mutation.expect == ("test tests::capped ... FAILED",)
+
+
+def test_a_rust_commit_of_tests_alone_changes_no_code(tmp_path):
+    root = repo(
+        tmp_path,
+        {"src/lib.rs": RUST_FIXED + RUST_TESTS + RUST_CAPPED + "}\n"},
+        before={**CRATE, "src/lib.rs": RUST_FIXED + RUST_TESTS + "}\n"},
+    )
+
+    with pytest.raises(ChangeError, match="changes no code"):
+        from_commit.build(root, "HEAD")
+
+
+def test_a_rust_file_whose_tests_alone_changed_is_said_beside_the_fix(tmp_path, monkeypatch):
+    paid = "pub fn paid() {}\n" + RUST_TESTS
+    root = repo(
+        tmp_path,
+        {"src/lib.rs": RUST_FIXED, "src/paid.rs": paid + RUST_CAPPED + "}\n"},
+        before={**CRATE, "src/lib.rs": RUST, "src/paid.rs": paid + "}\n"},
+    )
+    _cargo(monkeypatch, "paid::tests::capped")
+
+    result = from_commit.build(root, "HEAD")
+
+    assert [item.file for item in result.outcomes] == ["src/lib.rs"]
+    assert "src/paid.rs: only its tests changed" in result.skipped
+
+
+def test_a_rust_test_program_runs_by_its_name_in_its_crate(tmp_path):
+    _write(tmp_path, "till/Cargo.toml", CRATE["Cargo.toml"])
+    after = "#[test]\nfn part() {}\n\n#[test]\nfn capped() {}\n"
+    _write(tmp_path, "till/tests/refunds.rs", after)
+    change = _change("till/tests/refunds.rs", after[:22], after, (3, 5))
+
+    chosen = from_commit._tests(tmp_path, [change], None)
+
+    assert chosen.cmd == ("cargo", "test", "--test=refunds", "--", "capped")
+    assert chosen.cwd == "till"
+
+
+def test_a_table_beside_the_tests_of_a_rust_module_runs_the_module(tmp_path):
+    _write(tmp_path, "Cargo.toml", CRATE["Cargo.toml"])
+    _write(tmp_path, "src/lib.rs", "mod refunds;\n")
+    after = RUST + "\n#[cfg(test)]\nconst CASES: [u32; 1] = [15];\n" + RUST_TESTS + "}\n"
+    _write(tmp_path, "src/refunds.rs", after)
+
+    chosen = from_commit._tests(tmp_path, [_change("src/refunds.rs", RUST, after, (4, 6))], None)
+
+    assert chosen.cmd == ("cargo", "test", "--lib", "--", "refunds")
+    assert chosen.names == ("refunds",)
+
+
+def test_a_cargo_command_that_runs_no_test_is_refused(tmp_path, monkeypatch):
+    root = repo(
+        tmp_path,
+        {"src/lib.rs": RUST_FIXED + RUST_TESTS + RUST_CAPPED + "}\n"},
+        before={**CRATE, "src/lib.rs": RUST + RUST_TESTS + "}\n"},
+    )
+    _cargo(monkeypatch, passed=0)
+
+    with pytest.raises(ChangeError, match="runs no test"):
+        from_commit.build(root, "HEAD")
+
+
+def test_a_rust_test_is_the_commits_by_its_path_its_module_or_its_cases():
+    output = "".join(
+        f"test {path} ... FAILED\n"
+        for path in ("caps::part", "tests::caps", "tests::caps::case_1", "tests::caps_all")
+    )
+
+    assert trial.expected(runners.CARGO, output, ["tests::caps"]) == (
+        "test tests::caps ... FAILED",
+        "test tests::caps::case_1 ... FAILED",
+    )
 
 
 def test_jest_is_chosen_from_the_package_and_runs_the_test_file(tmp_path):

@@ -119,6 +119,12 @@ def test_a_config_file_is_setup_only_by_a_known_tools_name(path, kind):
     assert diff.kind(path) == kind
 
 
+def test_a_rust_file_named_as_tests_holds_no_code():
+    assert diff.kind("src/refunds/tests.rs") == "test"
+    assert diff.kind("src/refunds_tests.rs") == "test"
+    assert diff.kind("src/refunds.rs") == "code"
+
+
 def test_a_file_that_is_not_text_is_told_apart(tmp_path):
     root = repo(tmp_path, {"a.bin": b"\xff\xfe\x00"})
     (root / "a.bin").write_bytes(b"\xff\xfe\x01")

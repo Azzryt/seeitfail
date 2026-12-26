@@ -488,6 +488,14 @@
       "new": "else _GO_PASSED)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_whether_go_test_ran_any_test"],
       "expect": ["FAILED tests/test_runners.py::test_whether_go_test_ran_any_test"]
+    },
+    {
+      "name": "a cargo command that runs no test is trusted",
+      "file": "src/seeitfail/runners.py",
+      "old": "    return runner != CARGO or _CARGO_PASSED.search(output) is not None",
+      "new": "    return True",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_cargo_command_that_runs_no_test_is_refused"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_cargo_command_that_runs_no_test_is_refused"]
     }
   ]
 }

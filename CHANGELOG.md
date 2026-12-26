@@ -11,7 +11,8 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
 - `seeitfail from-commit SHA` writes the spec that keeps a bug fix guarded:
   it undoes each code hunk of the commit, runs the tests the commit added or
   changed, and prints a mutation for each hunk a test noticed, for you to
-  review. Hunks no test noticed are listed, not written.
+  review. Hunks no test noticed are listed, not written. It reads tests for
+  pytest, go test, cargo test, Jest, Vitest and node --test.
 - `check` also reports an `expect` that holds a duration in milliseconds,
   such as `(1.234ms)` on a node --test line.
 - `seeitfail restore` puts back the files a run killed outright (`kill -9`,
@@ -36,6 +37,9 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
 - Ctrl+C pressed several times in a row no longer leaves a file broken. The
   first stops the run; the others wait until the file is back.
 - A `conftest.py` that does not load is reported as a compile error for pytest.
+- `check` knows more of Rust's tests: those of `#[tokio::test]`, `#[rstest]`
+  and the like, those in `quickcheck!`, and one that runs for several cases.
+  It no longer judges names in a crate whose own macro writes the tests.
 - `seeitfail run` reports a file it cannot write as SKIP and goes on.
 - A CAUGHT names the pytest subtest that failed, from its `SUBFAILED` line. It
   used to name nothing.

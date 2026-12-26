@@ -80,6 +80,14 @@
       "new": "    rf\"|.+(?:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_diff.py::test_a_config_file_is_setup_only_by_a_known_tools_name"],
       "expect": ["FAILED tests/test_diff.py::test_a_config_file_is_setup_only_by_a_known_tools_name"]
+    },
+    {
+      "name": "src/refunds/tests.rs is code",
+      "file": "src/seeitfail/diff.py",
+      "old": "|(?:.+_)?tests\\.rs|",
+      "new": "|",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_diff.py::test_a_rust_file_named_as_tests_holds_no_code"],
+      "expect": ["FAILED tests/test_diff.py::test_a_rust_file_named_as_tests_holds_no_code"]
     }
   ]
 }

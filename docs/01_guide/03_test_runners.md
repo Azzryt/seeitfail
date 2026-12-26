@@ -172,7 +172,8 @@ expect: test tests::refund_needs_approval ... FAILED
 - A crate that does not compile (`error: could not compile`) is reported as a
   compile error, not a failing test.
 - `check` reads the crate's `src/` and `tests/` to verify that each expected
-  failed test still has a function marked `#[test]`.
+  failed test is still there: a function marked `#[test]`, `#[tokio::test]`,
+  `#[rstest]` or the like, or one inside `quickcheck!`.
 
 ## RSpec
 

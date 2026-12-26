@@ -21,7 +21,7 @@ MOST_CONTEXT = 10
 
 _TEST_FOLDERS = frozenset({"test", "tests", "__tests__", "spec", "specs", "testdata"})
 _TEST_NAME = re.compile(
-    r"^(?:test_.+\.py|.+_test\.py|conftest\.py|.+_test\.go|.+\.(?:test|spec)\.[cm]?[jt]sx?"
+    r"^(?:test_.+\.py|.+_test\.py|conftest\.py|.+_test\.go|(?:.+_)?tests\.rs|.+\.(?:test|spec)\.[cm]?[jt]sx?"
     r"|.+_spec\.rb|.+_test\.dart|.+Tests?\.(?:java|kt|cs|swift|php))$"
 )
 _DOCS = (".md", ".rst", ".adoc")

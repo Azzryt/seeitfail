@@ -186,7 +186,8 @@ def _parser() -> argparse.ArgumentParser:
         "--cmd",
         metavar="CMD",
         help="the command that starts the test runner; the commit's tests are added to it "
-        "(default: pytest, go test, npx jest, npx vitest run or node --test, from the test files)",
+        "(default: pytest, go test, cargo test, npx jest, npx vitest run or node --test, "
+        "from the test files)",
     )
     from_commit_command.add_argument(
         "--out",

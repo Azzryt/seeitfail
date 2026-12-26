@@ -36,14 +36,16 @@ expect: FAILED tests/test_refunds.py::test_refund_capped_at_payment
 ## What it does
 
 1. It reads the commit's changes. Test files are left alone: files named
-   as tests, such as `test_refunds.py`, `refunds_test.go` or
-   `refunds.test.js`, and every file in a folder named `test`, `tests`,
+   as tests, such as `test_refunds.py`, `refunds_test.go`, `refunds.test.js`
+   or `refunds_tests.rs`, and every file in a folder named `test`, `tests`,
    `__tests__`, `spec`, `specs` or `testdata`. So are docs (`.md`, `.rst`,
    `.adoc`, the README and the changelog), the specs in your `seeitfail`
    folder, and the files that set the project up: `pyproject.toml`,
    `package.json` and their like, lock files, the settings of well-known tools
    (`jest.config.js`, but not your own `auth.config.ts`), and the `.github`
-   folder. Everything else is code.
+   folder. Everything else is code. In a Rust file that holds its own tests,
+   the tests and what stands under `#[cfg(test)]` are left alone, and the rest
+   is code.
 2. It runs the tests the commit added or changed, once, with the fix in
    place. They must pass: a test that already fails would make every
    undone hunk look caught.
@@ -80,9 +82,10 @@ exits with status 1:
 - **The run failed, but named no failing test.** Something else broke, such
   as an import, before the tests ran.
 - **Still running after 60 seconds.** Without the fix the code may loop for
-  ever, or only be slow, and a run that was stopped has not failed. The limit is five times as
-  long as the run with the fix when that is more, and at least five minutes
-  for Go, which compiles the code again for each hunk.
+  ever, or only be slow, and a run that was stopped has not failed. The limit
+  is five times as long as the run with the fix when that is more, and at
+  least five minutes for Go and Rust, which compile the code again for each
+  hunk.
 - **The fixed text is not in the file any more.** The code has changed since
   the commit. `from-commit` reads the commit's change, and breaks the code
   as it is now in your working copy.
@@ -97,7 +100,13 @@ The runner is chosen from the commit's test files:
 |---|---|
 | Python | `pytest` with each changed test's id, such as `tests/test_refunds.py::test_capped` |
 | Go (`_test.go`) | `go test` with each package, and `-run` with the changed tests' names |
+| Rust (`.rs`) | `cargo test` in the nearest crate, with `--lib`, `--bins` or `--test=<name>` for the files, and the changed tests' paths, such as `refunds::tests::capped` |
 | JavaScript or TypeScript | `npx jest`, `npx vitest run` or `node --test`, from the nearest `package.json`, with each test file |
+
+A Rust test is any function marked `#[test]`, `#[tokio::test]`, `#[rstest]`
+or the like, or one inside `quickcheck!`. A test that a macro of your own
+writes has no name to read, so every test of its file counts. Documentation
+tests are not read.
 
 For Jest, Vitest and node --test the whole test file runs, and only the
 failures of the tests the commit changed, each matched by its whole name,
@@ -112,9 +121,10 @@ it:
 ```sh
 seeitfail from-commit 966f50a --cmd "python -m pytest -q -p no:cacheprovider"
 seeitfail from-commit 966f50a --cmd "go test -count=1"
+seeitfail from-commit 966f50a --cmd "cargo test --all-features"
 ```
 
-`--cmd` must run pytest, go test, Jest, Vitest or node --test: those are the
+`--cmd` must run pytest, go test, cargo test, Jest, Vitest or node --test: those are the
 runners it can point at single tests. If the command may build something on
 the way, such as `uv run pytest`, it runs once more after the last hunk, on
 the restored code, and must pass again.
@@ -127,7 +137,7 @@ the restored code, and must pass again.
 - A commit whose tests are not there any more: renamed or moved since, or in
   a file that is gone. When only some of them are, the others run, and those
   left out are listed.
-- Tests that none of those five runners runs, such as Rust's or Dart's.
+- Tests that none of those runners runs, such as Ruby's or Java's.
 - Tests from more than one runner in one commit, unless `--cmd` chooses one.
 - An `--out` file that already exists.
 

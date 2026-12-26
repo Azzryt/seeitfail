@@ -7,7 +7,7 @@ import dataclasses
 import re
 import warnings
 
-from seeitfail import breaks, runners
+from seeitfail import breaks, runners, rust
 from seeitfail.diff import Change
 
 
@@ -57,6 +57,8 @@ def tests(path: str, text: str, runner: str) -> list[Test]:
         return _python(text)
     if runner == runners.GO:
         return _go(text)
+    if runner == runners.CARGO:
+        return [Test(test.first, test.last, test.path) for test in rust.tests(text)]
     return _javascript(path, text)
 
 

@@ -130,6 +130,10 @@ def _named(runner: str, line: str, names: Sequence[str]) -> bool:
         # The TAP that node prints puts a backslash before each of these.
         title = re.sub(r"\\([\\#])", r"\1", _NODE_MARK.sub("", text))
         return title in {name.strip() for name in names}
+    if runner == runners.CARGO:
+        # A name may be a module, or a test that runs once for each of its cases.
+        path = text.removeprefix("test ").removesuffix(" ... FAILED")
+        return any(f"{path}::".startswith(f"{name}::") for name in names)
     return any(name in text for name in names)
 
 
