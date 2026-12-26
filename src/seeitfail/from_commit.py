@@ -232,7 +232,7 @@ def _try(
     if tried.missing and tried.missing <= (_words(hunk.old) ^ _words(hunk.new)) & shared:
         reason = (
             f"undoing it alone leaves the code without {_few(sorted(tried.missing))}, "
-            "so the tests failed before the fix was in question"
+            "and the tests failed on the missing name"
         )
         return Outcome(hunk.file, hunk.line, reason=reason)
     return Outcome(hunk.file, hunk.line, mutation=tried.mutation)

@@ -150,8 +150,7 @@ def test_a_hunk_that_only_takes_a_name_away_is_not_written(tmp_path):
     helper, call = build(root).outcomes
 
     assert helper.reason == (
-        "undoing it alone leaves the code without cap, "
-        "so the tests failed before the fix was in question"
+        "undoing it alone leaves the code without cap, and the tests failed on the missing name"
     )
     assert call.mutation
 

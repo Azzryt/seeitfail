@@ -40,9 +40,10 @@ expect: FAILED tests/test_refunds.py::test_refund_capped_at_payment
    `refunds.test.js`, and every file in a folder named `test`, `tests`,
    `__tests__`, `spec`, `specs` or `testdata`. So are docs (`.md`, `.rst`,
    `.adoc`, the README and the changelog), the specs in your `seeitfail`
-   folder, and the files that set the project up, such as `pyproject.toml`,
-   `package.json`, `jest.config.js` and what `.github` holds. Everything
-   else is code.
+   folder, and the files that set the project up: `pyproject.toml`,
+   `package.json` and their like, lock files, the settings of well-known tools
+   (`jest.config.js`, but not your own `auth.config.ts`), and the `.github`
+   folder. Everything else is code.
 2. It runs the tests the commit added or changed, once, with the fix in
    place. They must pass: a test that already fails would make every
    undone hunk look caught.
@@ -69,17 +70,17 @@ exits with status 1:
   no test ran proves nothing about the test. When the hunks of a fix need
   each other, write one mutation by hand that undoes them together.
 - **Undoing it alone leaves the code without a name.** The hunk holds an
-  import or a helper that the rest of the fix uses, so the tests failed as
-  soon as they reached it, whatever the fix does. The hunk that uses the
+  import or a helper that the rest of the fix uses, and the tests failed on
+  the missing name, which says little about the fix. The hunk that uses the
   name is the one to guard. If each needs the other, write one mutation by
   hand that undoes them together.
-- **The run failed, only in tests the commit did not change.** Those tests
-  guard the hunk, and the reason names the first of them. Write that
-  mutation by hand if you want to keep it.
+- **The run failed, only in tests the commit did not change.** The
+  reason names the first of them. If that test is right to fail, write the
+  mutation by hand and expect it.
 - **The run failed, but named no failing test.** Something else broke, such
   as an import, before the tests ran.
-- **Still running after 60 seconds.** Undone, the hunk makes the code loop
-  for ever, and a run that hangs has not failed. The limit is five times as
+- **Still running after 60 seconds.** Without the fix the code may loop for
+  ever, or only be slow, and a run that was stopped has not failed. The limit is five times as
   long as the run with the fix when that is more, and at least five minutes
   for Go, which compiles the code again for each hunk.
 - **The fixed text is not in the file any more.** The code has changed since
@@ -141,5 +142,6 @@ seeitfail run seeitfail/refunds-cap.txt
 ```
 
 A spec holding a line that a text spec cannot, such as `--- end`, is
-printed as JSON. With `--out` it goes to a `.json` file of the same name
-beside the one you asked for, and the last line says which.
+printed as JSON. With `--out` it goes to a `.json` file beside the one you
+asked for, with a number added when that name is taken, and the last line says
+which.

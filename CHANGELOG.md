@@ -40,8 +40,8 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
 - A CAUGHT names the pytest subtest that failed, from its `SUBFAILED` line. It
   used to name nothing.
 - When a command fails without the mutation, the reason names the tests that
-  failed or the first error, not the last line of the output, and says when
-  the command was killed.
+  failed or the first error, not the last line of the output. On Linux and
+  macOS it also says when the command was killed.
 
 ## 2026.12.6 (2026-12-21)
 
