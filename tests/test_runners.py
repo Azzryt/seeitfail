@@ -250,10 +250,16 @@ def test_the_names_a_failing_run_says_are_not_there(runner, output, names):
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows ends a program without a signal")
 def test_a_run_that_was_killed_says_so():
-    killed = process.Outcome(-9, "Error: seen before\n", 0.1)
+    assert process.Outcome(-9, "", 0.1).signal == "SIGKILL"
+    assert runners.why("dart test", process.Outcome(-6, "", 0.1)) == "killed by SIGABRT"
+
+
+def test_a_killed_run_is_told_by_the_signal_and_not_by_what_it_printed(monkeypatch):
+    # Windows has no signals to read, so the one that ended the run is given.
+    monkeypatch.setattr(process.Outcome, "signal", "SIGKILL")
+    killed = process.Outcome(1, "Error: seen before\n", 0.1)
 
     assert runners.why("dart test", killed) == "killed by SIGKILL, as when memory runs out"
-    assert runners.why("dart test", process.Outcome(-6, "", 0.1)) == "killed by SIGABRT"
 
 
 def test_a_run_that_was_stopped_says_so():

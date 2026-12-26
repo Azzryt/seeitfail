@@ -422,8 +422,8 @@
       "file": "src/seeitfail/runners.py",
       "old": "    if outcome.signal:\n        return outcome.summary\n",
       "new": "",
-      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_run_that_was_killed_says_so"],
-      "expect": ["FAILED tests/test_runners.py::test_a_run_that_was_killed_says_so"]
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_a_killed_run_is_told_by_the_signal_and_not_by_what_it_printed"],
+      "expect": ["FAILED tests/test_runners.py::test_a_killed_run_is_told_by_the_signal_and_not_by_what_it_printed"]
     },
     {
       "name": "a node test file that stopped in silence is told by its last line",
