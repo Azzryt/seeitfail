@@ -35,6 +35,8 @@ _LANGUAGE = {
     runners.PYTEST: (".py",),
     runners.GO: (".go",),
     runners.CARGO: (".rs",),
+    runners.DART: (".dart",),
+    runners.FLUTTER: (".dart",),
     runners.JEST: _JS,
     runners.VITEST: _JS,
     runners.NODE: _JS,
@@ -44,14 +46,19 @@ _LANGUAGE = {
 _PROJECT = {
     runners.GO: "go.mod",
     runners.CARGO: "Cargo.toml",
+    runners.DART: "pubspec.yaml",
+    runners.FLUTTER: "pubspec.yaml",
     runners.JEST: "package.json",
     runners.VITEST: "package.json",
     runners.NODE: "package.json",
 }
 
+# A line of pubspec.yaml that only a Flutter package has.
+_FLUTTER_PACKAGE = re.compile(r"^\s+sdk:\s*flutter\s*$", re.M)
+
 _CHOOSES = (
-    "from-commit can choose single tests for pytest, go test, cargo test, "
-    "Jest, Vitest and node --test"
+    "from-commit can choose single tests for pytest, go test, cargo test, dart test, "
+    "flutter test, Jest, Vitest and node --test"
 )
 # The clean run built whatever most runners need, so an undone hunk that runs
 # this many seconds, or ``run.HANG_FACTOR`` times as long, hangs.  Those that
@@ -436,6 +443,9 @@ def _tests(root: pathlib.Path, changes: list[Change], prefix: Sequence[str] | No
         runners.PYTEST: ("pytest",),
         runners.GO: ("go", "test"),
         runners.CARGO: ("cargo", "test"),
+        # The reporter chosen on GitHub's machines marks no failing test by its name.
+        runners.DART: ("dart", "test", "-r", "expanded"),
+        runners.FLUTTER: ("flutter", "test", "-r", "expanded"),
         runners.JEST: ("npx", "jest"),
         runners.VITEST: ("npx", "vitest", "run"),
         runners.NODE: ("node", "--test"),
@@ -468,6 +478,13 @@ def _runner_for(root: pathlib.Path, path: str) -> str:
         return runners.GO
     if path.endswith(".rs"):
         return runners.CARGO
+    if path.endswith("_test.dart"):
+        settings = root / _package_folder(root, path, "pubspec.yaml") / "pubspec.yaml"
+        try:
+            text = settings.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            text = ""
+        return runners.FLUTTER if _FLUTTER_PACKAGE.search(text) else runners.DART
     if path.endswith(_JS):
         folder = _package_folder(root, path, "package.json")
         try:
@@ -493,6 +510,8 @@ def _runnable(root: pathlib.Path, change: Change, runner: str) -> bool:
         return name.startswith("test_") or name.endswith("_test.py")
     if runner == runners.GO:
         return name.endswith("_test.go")
+    if runner in (runners.DART, runners.FLUTTER):
+        return name.endswith("_test.dart")
     if runner == runners.CARGO:
         package = _package_folder(root, path, _PROJECT[runner])
         local = pathlib.PurePosixPath(path).relative_to(package or ".").as_posix()

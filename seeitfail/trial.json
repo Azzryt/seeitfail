@@ -80,6 +80,22 @@
       "new": "        return any(name in path for name in names)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_rust_test_is_the_commits_by_its_path_its_module_or_its_cases"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_rust_test_is_the_commits_by_its_path_its_module_or_its_cases"]
+    },
+    {
+      "name": "a Dart test whose name only holds the commit's counts",
+      "file": "src/seeitfail/trial.py",
+      "old": "        return any(f\" {title}\".endswith(f\" {name.strip()}\") for name in names)",
+      "new": "        return any(name in title for name in names)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_dart_test_is_the_commits_by_the_end_of_the_name_printed"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_dart_test_is_the_commits_by_the_end_of_the_name_printed"]
+    },
+    {
+      "name": "flutter's variant of a test is another test",
+      "file": "src/seeitfail/trial.py",
+      "old": "        title = _VARIANT.sub(\"\", _CLOCK.sub(\"\", text).removesuffix(\" [E]\"))",
+      "new": "        title = _CLOCK.sub(\"\", text).removesuffix(\" [E]\")",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_dart_test_is_the_commits_by_the_end_of_the_name_printed"],
+      "expect": ["FAILED tests/test_from_commit.py::test_a_dart_test_is_the_commits_by_the_end_of_the_name_printed"]
     }
   ]
 }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from seeitfail import runners, touched
@@ -148,6 +150,54 @@ def test_a_bracket_in_a_string_or_a_comment_ends_no_test():
     text = "test('caps :)', () => {\n  say(')))'); // )))\n  HERE();\n});\n"
 
     assert javascript(text) == ["caps :)"]
+
+
+def dart(text: str) -> list[str]:
+    """The tests that the lines of [text] holding HERE belong to."""
+    lines = text.split("\n")
+    ranges = tuple((n, n, n, n + 1) for n, line in enumerate(lines) if "HERE" in line)
+    return touched.names(Change("test/a_test.dart", "", text, ranges=ranges), runners.DART)
+
+
+@pytest.mark.parametrize("call", ["test", "testWidgets", "blocTest<Cart, int>", "testGoldens"])
+def test_a_dart_test_is_named_with_its_groups(call):
+    text = (
+        "void main() {\n  group('refunds', () {\n    group('caps', () {\n"
+        f"      {call}('part', () {{\n        HERE();\n      }});\n    }});\n"
+        "    test('all', () => HERE());\n  });\n  test('none', () => HERE());\n}\n"
+    )
+
+    assert dart(text) == ["refunds caps part", "refunds all", "none"]
+
+
+def test_a_dart_title_is_read_as_dart_reads_it():
+    text = "test(r'a\\b' \" it's\"\n    ' \\'c\\' \\$5', () {\n  HERE();\n});\n"
+
+    assert dart(text) == ["a\\b it's 'c' $5"]
+
+
+@pytest.mark.parametrize("title", ["'caps $amount'", "'caps ' + amount", "title"])
+def test_a_dart_title_worked_out_as_it_runs_is_not_a_name(title):
+    assert dart(f"test({title}, () {{\n  HERE();\n}});\n") == [""]
+
+
+def test_a_long_dart_title_is_read_at_once():
+    # Read quote by quote in every way there is, 24 characters took seconds, and 40 for ever.
+    text = f"test('{'caps' * 6}' + amount, () {{\n  HERE();\n}});\n"
+    began = time.monotonic()
+
+    assert dart(text) == [""]
+    assert time.monotonic() - began < 1
+
+
+def test_a_dart_group_named_as_it_runs_leaves_the_end_of_the_name():
+    text = "group('a', () {\n  group('$b', () {\n    test('c', () => HERE());\n  });\n});\n"
+
+    assert dart(text) == ["c"]
+
+
+def test_a_dart_method_called_test_declares_none():
+    assert dart("pattern.test('HERE');\nmyTest('HERE', () {});\n") == []
 
 
 def test_a_new_file_and_a_blank_line_name_no_test():

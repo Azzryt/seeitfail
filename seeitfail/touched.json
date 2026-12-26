@@ -160,6 +160,46 @@
       "new": "ast.parse(text)",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_byte_order_mark_hides_no_test"],
       "expect": ["FAILED tests/test_touched.py::test_a_byte_order_mark_hides_no_test"]
+    },
+    {
+      "name": "a Dart test is named without its groups",
+      "file": "src/seeitfail/touched.py",
+      "old": "            parts.append(group)\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_dart_test_is_named_with_its_groups"],
+      "expect": ["FAILED tests/test_touched.py::test_a_dart_test_is_named_with_its_groups"]
+    },
+    {
+      "name": "a Dart group that has ended still holds the tests after it",
+      "file": "src/seeitfail/touched.py",
+      "old": "        groups = [group for group in groups if group[0] > match.start()]\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_dart_test_is_named_with_its_groups"],
+      "expect": ["FAILED tests/test_touched.py::test_a_dart_test_is_named_with_its_groups"]
+    },
+    {
+      "name": "half of a Dart title is taken for the whole",
+      "file": "src/seeitfail/touched.py",
+      "old": "        if title is not None and not _DART_ALONE.match(code, start + 1):\n            title = None\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_dart_title_worked_out_as_it_runs_is_not_a_name"],
+      "expect": ["FAILED tests/test_touched.py::test_a_dart_title_worked_out_as_it_runs_is_not_a_name"]
+    },
+    {
+      "name": "a Dart method called test is a test",
+      "file": "src/seeitfail/touched.py",
+      "old": "    r\"(?<![\\w$.])(?:test|testWidgets",
+      "new": "    r\"(?:test|testWidgets",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_dart_method_called_test_declares_none"],
+      "expect": ["FAILED tests/test_touched.py::test_a_dart_method_called_test_declares_none"]
+    },
+    {
+      "name": "a long Dart title takes for ever to read",
+      "file": "src/seeitfail/touched.py",
+      "old": "r'[\\sr\"]*\"\\s*[,)]'",
+      "new": "r'(?:\\s*r?\"+)+\\s*[,)]'",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_long_dart_title_is_read_at_once"],
+      "expect": ["FAILED tests/test_touched.py::test_a_long_dart_title_is_read_at_once"]
     }
   ]
 }

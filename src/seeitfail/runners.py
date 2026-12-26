@@ -1388,6 +1388,7 @@ _PYTEST_DEFINITION = (
 # argument of test(, testWidgets(, blocTest<...>( or testGoldens(, with
 # adjacent literals joined.
 _DART_LITERAL = r"""(?:r?'(?:[^'\\\n]|\\.)*'|r?"(?:[^"\\\n]|\\.)*")"""
+_DART_TITLE = re.compile(rf"\s*{_DART_LITERAL}(?:\s*{_DART_LITERAL})*")
 _DART_TEST = re.compile(
     r"(?<![\w$.])(?:test|testWidgets|blocTest|testGoldens)\s*(?:<[^()]*?>)?\s*\(\s*"
     rf"({_DART_LITERAL}(?:\s*{_DART_LITERAL})*)?"
@@ -1450,19 +1451,31 @@ def _read_dart_test_names(path: pathlib.Path, _mtime: int, _size: int) -> frozen
             source += "\n" + part_path.read_text(encoding="utf-8", errors="replace")
     names: set[str] = set()
     for match in _DART_TEST.finditer(source):
-        if match.group(1) is None:
+        name = dart_title(match.group(1) or "")
+        if name is None:
             return None
-        name = ""
-        for piece in re.findall(_DART_LITERAL, match.group(1)):
-            if piece.startswith("r"):
-                name += piece[2:-1]
-                continue
-            body = piece[1:-1]
-            if re.search(r"(?<!\\)\$", body):
-                return None
-            name += re.sub(r"\\(.)", lambda m: "\n" if m.group(1) == "n" else m.group(1), body)
         names.add(name)
     return frozenset(names)
+
+
+def dart_title(source: str) -> str | None:
+    """The text of the Dart string literals [source] starts with, one after another.
+
+    None when there are none, or when one takes in a value.
+    """
+    found = _DART_TITLE.match(source)
+    if not found:
+        return None
+    name = ""
+    for piece in re.findall(_DART_LITERAL, found[0]):
+        if piece.startswith("r"):
+            name += piece[2:-1]
+            continue
+        body = piece[1:-1]
+        if re.search(r"(?<!\\)\$", body):
+            return None
+        name += re.sub(r"\\(.)", lambda m: "\n" if m.group(1) == "n" else m.group(1), body)
+    return name
 
 
 def _program(word: str) -> str:

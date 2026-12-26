@@ -496,6 +496,22 @@
       "new": "    return True",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_cargo_command_that_runs_no_test_is_refused"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_cargo_command_that_runs_no_test_is_refused"]
+    },
+    {
+      "name": "a Dart title that takes in a value is a name",
+      "file": "src/seeitfail/runners.py",
+      "old": "        if re.search(r\"(?<!\\\\)\\$\", body):\n            return None\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_dart_title_worked_out_as_it_runs_is_not_a_name"],
+      "expect": ["FAILED tests/test_touched.py::test_a_dart_title_worked_out_as_it_runs_is_not_a_name"]
+    },
+    {
+      "name": "a raw Dart title is read as another",
+      "file": "src/seeitfail/runners.py",
+      "old": "        if piece.startswith(\"r\"):\n            name += piece[2:-1]\n            continue\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_dart_title_is_read_as_dart_reads_it"],
+      "expect": ["FAILED tests/test_touched.py::test_a_dart_title_is_read_as_dart_reads_it"]
     }
   ]
 }

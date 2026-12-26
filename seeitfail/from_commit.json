@@ -416,6 +416,30 @@
       "new": "                left = [f\"{module}::{name}\" for name in left]",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_table_beside_the_tests_of_a_rust_module_runs_the_module"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_table_beside_the_tests_of_a_rust_module_runs_the_module"]
+    },
+    {
+      "name": "a Flutter package's tests run with dart test",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "        return runners.FLUTTER if _FLUTTER_PACKAGE.search(text) else runners.DART",
+      "new": "        return runners.DART",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_dart_tests_run_by_file_with_the_program_of_their_package"],
+      "expect": ["FAILED tests/test_from_commit.py::test_dart_tests_run_by_file_with_the_program_of_their_package"]
+    },
+    {
+      "name": "dart test picks a reporter that marks no failing test",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "        runners.DART: (\"dart\", \"test\", \"-r\", \"expanded\"),",
+      "new": "        runners.DART: (\"dart\", \"test\"),",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_dart_tests_run_by_file_with_the_program_of_their_package"],
+      "expect": ["FAILED tests/test_from_commit.py::test_dart_tests_run_by_file_with_the_program_of_their_package"]
+    },
+    {
+      "name": "a helper beside the Dart tests is run as one",
+      "file": "src/seeitfail/from_commit.py",
+      "old": "        return name.endswith(\"_test.dart\")\n",
+      "new": "        return True\n",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_dart_tests_run_by_file_with_the_program_of_their_package"],
+      "expect": ["FAILED tests/test_from_commit.py::test_dart_tests_run_by_file_with_the_program_of_their_package"]
     }
   ]
 }

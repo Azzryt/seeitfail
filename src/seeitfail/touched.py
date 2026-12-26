@@ -59,6 +59,8 @@ def tests(path: str, text: str, runner: str) -> list[Test]:
         return _go(text)
     if runner == runners.CARGO:
         return [Test(test.first, test.last, test.path) for test in rust.tests(text)]
+    if runner in (runners.DART, runners.FLUTTER):
+        return _dart(text)
     return _javascript(path, text)
 
 
@@ -142,6 +144,45 @@ def _javascript(path: str, text: str) -> list[Test]:
             continue  # a pattern's own test(), rather than one of node's t.test()
         first = code.count("\n", 0, match.start())
         found.append(Test(first, first + code.count("\n", match.start(), end), name))
+    return found
+
+
+_DART_ALONE = re.compile(r'[\sr"]*"\s*[,)]')
+_DART_CALL = re.compile(
+    r"(?<![\w$.])(?:test|testWidgets|blocTest|testGoldens|(group))\s*(?:<[^()]*?>)?\s*\("
+)
+
+
+def _dart(text: str) -> list[Test]:
+    """The tests of a Dart file, each named as it is printed: its groups' names, then its own.
+
+    The groups up to one whose name is worked out as it runs are left out, as
+    ``trial`` asks only for the end of the name printed.
+    """
+    code = breaks.blanked("a.dart", text)
+    found: list[Test] = []
+    groups: list[tuple[int, str | None]] = []
+    for match in _DART_CALL.finditer(code):
+        start, end = match.end() - 1, _closing(code, match.end() - 1)
+        groups = [group for group in groups if group[0] > match.start()]
+        # A literal with more after it, such as 'a' + b, is not the whole title.
+        title = runners.dart_title(text[start + 1 : end])
+        if title is not None and not _DART_ALONE.match(code, start + 1):
+            title = None
+        if match[1]:
+            groups.append((end, title))
+            continue
+        first = code.count("\n", 0, match.start())
+        last = first + code.count("\n", match.start(), end)
+        if title is None:
+            found.append(Test(first, last, ""))
+            continue
+        parts = [title]
+        for _, group in reversed(groups):
+            if group is None:
+                break
+            parts.append(group)
+        found.append(Test(first, last, " ".join(reversed(parts))))
     return found
 
 

@@ -84,8 +84,8 @@ exits with status 1:
 - **Still running after 60 seconds.** Without the fix the code may loop for
   ever, or only be slow, and a run that was stopped has not failed. The limit
   is five times as long as the run with the fix when that is more, and at
-  least five minutes for Go and Rust, which compile the code again for each
-  hunk.
+  least five minutes for Go, Rust and Dart, which compile the code again for
+  each hunk.
 - **The fixed text is not in the file any more.** The code has changed since
   the commit. `from-commit` reads the commit's change, and breaks the code
   as it is now in your working copy.
@@ -101,6 +101,7 @@ The runner is chosen from the commit's test files:
 | Python | `pytest` with each changed test's id, such as `tests/test_refunds.py::test_capped` |
 | Go (`_test.go`) | `go test` with each package, and `-run` with the changed tests' names |
 | Rust (`.rs`) | `cargo test` in the nearest crate, with `--lib`, `--bins` or `--test=<name>` for the files, and the changed tests' paths, such as `refunds::tests::capped` |
+| Dart (`_test.dart`) | `dart test -r expanded`, or `flutter test -r expanded` in a Flutter package, from the nearest `pubspec.yaml`, with each test file |
 | JavaScript or TypeScript | `npx jest`, `npx vitest run` or `node --test`, from the nearest `package.json`, with each test file |
 
 A Rust test is any function marked `#[test]`, `#[tokio::test]`, `#[rstest]`
@@ -108,11 +109,11 @@ or the like, or one inside `quickcheck!`. A test that a macro of your own
 writes has no name to read, so every test of its file counts. Documentation
 tests are not read.
 
-For Jest, Vitest and node --test the whole test file runs, and only the
+For Dart, Jest, Vitest and node --test the whole test file runs, and only the
 failures of the tests the commit changed, each matched by its whole name,
 become `expect` lines. Some changes belong to no test with a name: a table
 the tests read, a helper beside them, or a test whose title is worked out as
-it runs, such as one from `test.each`. When a file holds such a change, any
+it runs, such as one from `test.each` or one named `'caps $amount'` in Dart. When a file holds such a change, any
 failure in the commit's test files counts.
 
 To start the runner your own way, give `--cmd`. The tests are added after
@@ -124,10 +125,11 @@ seeitfail from-commit 966f50a --cmd "go test -count=1"
 seeitfail from-commit 966f50a --cmd "cargo test --all-features"
 ```
 
-`--cmd` must run pytest, go test, cargo test, Jest, Vitest or node --test: those are the
-runners it can point at single tests. If the command may build something on
-the way, such as `uv run pytest`, it runs once more after the last hunk, on
-the restored code, and must pass again.
+`--cmd` must run pytest, go test, cargo test, dart test, flutter test, Jest,
+Vitest or node --test: those are the runners it can point at single tests. If
+the command may build something on the way, such as `cargo test` or
+`uv run pytest`, it runs once more after the last hunk, on the restored code,
+and must pass again.
 
 ## What it refuses
 

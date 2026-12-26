@@ -12,7 +12,8 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
   it undoes each code hunk of the commit, runs the tests the commit added or
   changed, and prints a mutation for each hunk a test noticed, for you to
   review. Hunks no test noticed are listed, not written. It reads tests for
-  pytest, go test, cargo test, Jest, Vitest and node --test.
+  pytest, go test, cargo test, dart test, flutter test, Jest, Vitest and
+  node --test.
 - `check` also reports an `expect` that holds a duration in milliseconds,
   such as `(1.234ms)` on a node --test line.
 - `seeitfail restore` puts back the files a run killed outright (`kill -9`,

@@ -526,6 +526,47 @@ def test_a_rust_test_is_the_commits_by_its_path_its_module_or_its_cases():
     )
 
 
+DART_TEST = (
+    "import 'package:test/test.dart';\n\nvoid main() {\n  group('refund', () {\n"
+    "    test('part', () {});\n    test('never more than paid', () {});\n  });\n}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("needs", "program"),
+    [
+        ("dev_dependencies:\n  test: ^1.25.0\n", "dart"),
+        ("  flutter:\n    sdk: flutter\n", "flutter"),
+    ],
+)
+def test_dart_tests_run_by_file_with_the_program_of_their_package(tmp_path, needs, program):
+    _write(tmp_path, "till/pubspec.yaml", f"name: till\ndependencies:\n{needs}")
+    _write(tmp_path, "till/test/refund_test.dart", DART_TEST)
+    change = _change("till/test/refund_test.dart", DART_TEST[:9], DART_TEST, (5, 6))
+    helper = _change("till/test/helper.dart", None, "void help() {}\n", (0, 1))
+
+    chosen = from_commit._tests(tmp_path, [change, helper], None)
+
+    assert chosen.cmd == (program, "test", "-r", "expanded", "test/refund_test.dart")
+    assert chosen.cwd == "till"
+    assert chosen.names == ("refund never more than paid",)
+
+
+@pytest.mark.parametrize("runner", [runners.DART, runners.FLUTTER])
+def test_a_dart_test_is_the_commits_by_the_end_of_the_name_printed(runner):
+    output = (
+        "00:01 +0 -1: test/refund_test.dart: refund caps [E]\n"
+        "00:01 +0 -2: test/refund_test.dart: refund recaps [E]\n"
+        "00:01 +0 -3: test/refund_test.dart: refund caps (variant: web) [E]\n"
+        "00:01 +0 -4: test/refund_test.dart: refund caps the payment [E]\n"
+    )
+
+    assert trial.expected(runner, output, ["caps"]) == (
+        "refund caps (variant: web) [E]",
+        "refund caps [E]",
+    )
+
+
 def test_jest_is_chosen_from_the_package_and_runs_the_test_file(tmp_path):
     (tmp_path / "web").mkdir()
     (tmp_path / "web" / "package.json").write_text(
