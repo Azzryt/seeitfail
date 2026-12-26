@@ -292,7 +292,7 @@
     {
       "name": "a Go command that runs no test is trusted",
       "file": "src/seeitfail/from_commit.py",
-      "old": "    if chosen.runner == runners.GO and not _GO_RAN.search(clean.output):",
+      "old": "    if chosen.runner == runners.GO and not runners.go_ran_a_test(clean.output):",
       "new": "    if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_from_commit.py::test_a_go_command_that_runs_no_test_is_refused"],
       "expect": ["FAILED tests/test_from_commit.py::test_a_go_command_that_runs_no_test_is_refused"]

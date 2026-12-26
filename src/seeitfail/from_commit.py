@@ -47,8 +47,6 @@ _CHOOSES = "from-commit can choose single tests for pytest, go test, Jest, Vites
 _HANG_FLOOR = 60.0
 
 
-# How go test ends a package some test of which ran and passed.
-_GO_RAN = re.compile(r"^ok\s(?!.*\[no tests to run\])", re.M)
 _NO_TEST_RAN = "with this hunk alone undone the code does not compile, so no test ran"
 
 
@@ -142,7 +140,7 @@ def build(
             f"{shown} fails even with the fix in place, so its failures cannot be told "
             f"apart from the fix's: {runners.why(chosen.cmd, clean)}"
         )
-    if chosen.runner == runners.GO and not _GO_RAN.search(clean.output):
+    if chosen.runner == runners.GO and not runners.go_ran_a_test(clean.output):
         raise ChangeError(f"{shown} runs no test, so there is no failure to read")
     say(f"{shown} passes with the fix in place")
     timeout = run.hang_limit(clean.seconds)

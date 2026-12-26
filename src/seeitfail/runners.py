@@ -10,9 +10,11 @@ its mutation expects.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import glob
+import json
 import os
 import pathlib
 import re
@@ -220,8 +222,35 @@ def failing_tests(runner: str, output: str) -> list[str]:
     For a command this module does not know, any line that any known runner
     would print for a failure.
     """
+    if runner == GO:
+        output = _go_text(output)
     checks = [_FAILURE_LINE[runner]] if runner in _FAILURE_LINE else list(_FAILURE_LINE.values())
     return [line.strip() for line in output.splitlines() if any(check(line) for check in checks)]
+
+
+def _go_text(output: str) -> str:
+    """What go test printed, taken out of the events that ``-json`` wraps each line in."""
+    lines = []
+    for line in output.splitlines():
+        if line.startswith("{"):
+            with contextlib.suppress(ValueError):
+                line = json.loads(line).get("Output", "").rstrip("\n")
+        lines.append(line)
+    return "\n".join(lines)
+
+
+# How go test ends a package some test of which ran and passed; with -json it
+# leaves out that none ran, and names each test that did instead.
+_GO_PASSED = re.compile(r"^ok\s(?!.*\[no tests to run\])", re.M)
+_GO_STARTED = re.compile(r"^=== RUN ", re.M)
+
+
+def go_ran_a_test(output: str) -> bool:
+    """Whether a go test run that passed, and printed [output], ran any test."""
+    text = _go_text(output)
+    return (_GO_PASSED if text == "\n".join(output.splitlines()) else _GO_STARTED).search(
+        text
+    ) is not None
 
 
 def printed_by(line: str) -> str:

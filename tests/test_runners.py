@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 
 import pytest
 
-from seeitfail import process, runners
+from seeitfail import process, runners, trial
 
 from support import mutation
 
@@ -112,6 +113,37 @@ def test_the_lines_that_report_a_failing_test():
     ]
     assert runners.failing_tests(runners.GO, output) == ["--- FAIL: TestNow (0.00s)"]
     assert len(runners.failing_tests("", output)) == 4
+
+
+def _go_event(output: str) -> str:
+    return json.dumps({"Action": "output", "Package": "shop", "Output": output + "\n"}) + "\n"
+
+
+def test_go_test_is_read_through_its_json_events():
+    failed = '{"Action":"start","Package":"shop"}\n' + "".join(
+        _go_event(line) for line in ("=== RUN   TestCap", "--- FAIL: TestCap (0.00s)", "FAIL")
+    )
+
+    assert runners.failing_tests(runners.GO, failed) == ["--- FAIL: TestCap (0.00s)"]
+    assert trial.expected(runners.GO, failed, ["TestCap"]) == ("--- FAIL: TestCap",)
+    # A line that only looks like an event is kept as it is.
+    assert runners.failing_tests(runners.GO, "{x}\n--- FAIL: TestCap (0.00s)\n")
+
+
+@pytest.mark.parametrize(
+    ("output", "ran"),
+    [
+        ("ok  \tshop\t0.002s\n", True),
+        ("ok  \tshop\t(cached)\n", True),
+        ("ok  \tshop\t0.002s [no tests to run]\n", False),
+        ("?   \tshop\t[no test files]\n", False),
+        (_go_event("=== RUN   TestCap") + _go_event("ok  \tshop\t0.002s"), True),
+        (_go_event("ok  \tshop\t0.002s"), False),
+    ],
+    ids=["passed", "cached", "none", "no-files", "json", "json-none"],
+)
+def test_whether_go_test_ran_any_test(output, ran):
+    assert runners.go_ran_a_test(output) == ran
 
 
 def test_a_failing_subtest_of_pytest_is_a_failing_test(tmp_path):

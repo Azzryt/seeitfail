@@ -464,6 +464,30 @@
       "new": "",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"],
       "expect": ["FAILED tests/test_runners.py::test_the_names_a_failing_run_says_are_not_there"]
+    },
+    {
+      "name": "go test's JSON events are not read",
+      "file": "src/seeitfail/runners.py",
+      "old": "    if runner == GO:\n        output = _go_text(output)\n",
+      "new": "",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_go_test_is_read_through_its_json_events"],
+      "expect": ["FAILED tests/test_runners.py::test_go_test_is_read_through_its_json_events"]
+    },
+    {
+      "name": "a line that is no event ends the reading of go test",
+      "file": "src/seeitfail/runners.py",
+      "old": "            with contextlib.suppress(ValueError):",
+      "new": "            with contextlib.suppress(TypeError):",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_go_test_is_read_through_its_json_events"],
+      "expect": ["FAILED tests/test_runners.py::test_go_test_is_read_through_its_json_events"]
+    },
+    {
+      "name": "a JSON run without a test counts as one",
+      "file": "src/seeitfail/runners.py",
+      "old": "else _GO_STARTED)",
+      "new": "else _GO_PASSED)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_runners.py::test_whether_go_test_ran_any_test"],
+      "expect": ["FAILED tests/test_runners.py::test_whether_go_test_ran_any_test"]
     }
   ]
 }
