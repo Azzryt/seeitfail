@@ -480,6 +480,14 @@
       "new": "        if False:",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"],
       "expect": ["FAILED tests/test_breaks.py::test_half_a_condition_before_a_question_mark_is_none"]
+    },
+    {
+      "name": "a Python file with a byte order mark is taken not to parse",
+      "file": "src/seeitfail/breaks.py",
+      "old": "ast.parse(text.removeprefix(\"\\ufeff\"), path)",
+      "new": "ast.parse(text, path)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_breaks.py::test_a_python_file_with_a_byte_order_mark_parses"],
+      "expect": ["FAILED tests/test_breaks.py::test_a_python_file_with_a_byte_order_mark_parses"]
     }
   ]
 }

@@ -64,7 +64,8 @@ def _python(text: str) -> list[Test]:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            tree = ast.parse(text)
+            # A byte order mark, which some editors on Windows write, is no code.
+            tree = ast.parse(text.removeprefix("\ufeff"))
     except (SyntaxError, ValueError):
         return []
     found: list[Test] = []

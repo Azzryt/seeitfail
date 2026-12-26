@@ -152,6 +152,14 @@
       "new": "    code = text.replace(\"'\", '\"')",
       "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_bracket_in_a_string_or_a_comment_ends_no_test"],
       "expect": ["FAILED tests/test_touched.py::test_a_bracket_in_a_string_or_a_comment_ends_no_test"]
+    },
+    {
+      "name": "a byte order mark hides every test of a file",
+      "file": "src/seeitfail/touched.py",
+      "old": "ast.parse(text.removeprefix(\"\\ufeff\"))",
+      "new": "ast.parse(text)",
+      "cmd": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_touched.py::test_a_byte_order_mark_hides_no_test"],
+      "expect": ["FAILED tests/test_touched.py::test_a_byte_order_mark_hides_no_test"]
     }
   ]
 }

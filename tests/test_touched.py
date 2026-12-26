@@ -65,6 +65,10 @@ def test_python_that_does_not_parse_names_no_test():
     assert python("def test_capped():\n    print 'HERE'\n") == []
 
 
+def test_a_byte_order_mark_hides_no_test():
+    assert python("\ufeffdef test_capped():\n    HERE\n") == ["test_capped"]
+
+
 def test_a_go_function_ends_where_its_last_bracket_stands():
     text = (
         "func TestPart(t *testing.T) {\n\tif x {\n\t}\n\tt.Log() // part\n}\n\n"

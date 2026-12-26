@@ -332,7 +332,8 @@ def parses(path: str, text: str) -> bool:
         # Such as "is" with a literal, which a comparison turned round can write.
         warnings.simplefilter("ignore")
         try:
-            ast.parse(text, path)
+            # A byte order mark, which some editors on Windows write, is no code.
+            ast.parse(text.removeprefix("\ufeff"), path)
         except (SyntaxError, ValueError):
             return False
     return True

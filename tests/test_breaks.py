@@ -553,6 +553,11 @@ def test_the_only_statement_of_an_if_with_no_block_leaves_an_empty_one():
     assert gone.new == "    {}"
 
 
+def test_a_python_file_with_a_byte_order_mark_parses():
+    assert breaks.parses("refunds.py", "\ufeffx = 1\n")
+    assert not breaks.parses("refunds.py", "\ufeffx = \n")
+
+
 def test_a_file_that_would_no_longer_parse_is_known_for_python_only():
     assert breaks.parses("a.py", "x = 1\n")
     assert not breaks.parses("a.py", "x = = 1\n")
