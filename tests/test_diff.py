@@ -102,6 +102,23 @@ def test_a_path_is_a_name_and_no_pattern(tmp_path):
     assert changed(diff.of_commit(root, head(root))) == {"[id]/a.py": {2}, "i/a.py": {1, 2, 3, 5}}
 
 
+@pytest.mark.parametrize(
+    ("path", "kind"),
+    [
+        ("jest.config.js", "setup"),
+        ("packages/web/vite.config.mts", "setup"),
+        ("vitest.unit.config.ts", "setup"),
+        ("webpack.config.prod.js", "setup"),
+        ("src/auth.config.ts", "code"),
+        ("app.config.ts", "code"),
+        ("src/next-steps.config.js", "code"),
+        ("feature.config.json", "code"),
+    ],
+)
+def test_a_config_file_is_setup_only_by_a_known_tools_name(path, kind):
+    assert diff.kind(path) == kind
+
+
 def test_a_file_that_is_not_text_is_told_apart(tmp_path):
     root = repo(tmp_path, {"a.bin": b"\xff\xfe\x00"})
     (root / "a.bin").write_bytes(b"\xff\xfe\x01")

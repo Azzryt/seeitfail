@@ -27,9 +27,16 @@ _TEST_NAME = re.compile(
 _DOCS = (".md", ".rst", ".adoc")
 # What sets a project, its tools or its CI up; no test reads a failure from it.
 _SETUP_FOLDERS = frozenset({".github", ".gitlab", ".circleci"})
+# The tools whose settings are a file such as jest.config.js or vite.lib.config.ts.  Any
+# other name, such as auth.config.ts, is code of the project's own.
+_TOOLS = (
+    "astro|babel|commitlint|cypress|drizzle|esbuild|eslint|jest|karma|knip|lint-staged|metro|next"
+    "|nuxt|oxlint|playwright|postcss|prettier|release|rolldown|rollup|rspack|stylelint|svelte"
+    "|tailwind|taze|tsdown|tsup|unocss|vite|vitest|vue|webpack|wdio"
+)
 _SETUP_NAME = re.compile(
     r"^(?:pyproject\.toml|setup\.cfg|tox\.ini|pytest\.ini|package\.json|[jt]sconfig[\w.-]*\.json"
-    r"|.+\.config\.(?:[cm]?[jt]s|json)|go\.(?:mod|sum)|Cargo\.toml|pubspec\.yaml"
+    rf"|(?:{_TOOLS})(?:\.[\w-]+)*\.config(?:\.[\w-]+)*\.(?:[cm]?[jt]s|json)|go\.(?:mod|sum)|Cargo\.toml|pubspec\.yaml"
     r"|.+\.lock|.+-lock\.(?:json|yaml)|\.[\w.-]+\.(?:ya?ml|json|toml|[cm]?js))$"
 )
 
