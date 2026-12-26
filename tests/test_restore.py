@@ -41,8 +41,11 @@ with edit.applied(path, path.read_bytes(), sys.argv[3].encode("utf-8")):
 def killed_mid_run(path: pathlib.Path, changed: str, folder: pathlib.Path) -> None:
     """Change [path] to [changed] in another process, and kill it outright before it restores."""
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    # In a virtual environment on Windows, python.exe only starts the real one,
+    # and killing it leaves that one holding the lock a moment longer.
+    python = getattr(sys, "_base_executable", None) or sys.executable
     child = subprocess.Popen(
-        [sys.executable, "-c", _CHILD, str(folder), str(path), changed],
+        [python, "-c", _CHILD, str(folder), str(path), changed],
         stdout=subprocess.PIPE,
         text=True,
         env=env,
