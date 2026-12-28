@@ -1,5 +1,7 @@
 # Specs from a fix
 
+<!-- atlasx: describes src/seeitfail/from_commit.py -->
+
 When you fix a bug and add a test for it, the commit already holds a spec:
 the fix is the code to break, and the new test is the one that must notice.
 `seeitfail from-commit` writes that spec for you, so every bug you fix can

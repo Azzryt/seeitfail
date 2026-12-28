@@ -1,5 +1,8 @@
 # When code moves
 
+<!-- atlasx: describes src/seeitfail/check.py src/seeitfail/reanchor.py src/seeitfail/rewrite.py
+  src/seeitfail/find.py -->
+
 A mutation matches exact text in a file. When that text changes, or moves to
 another file, the mutation goes stale: it no longer applies, so it checks
 nothing. Two commands keep specs up to date.

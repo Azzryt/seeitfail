@@ -1,5 +1,8 @@
 # Weak tests in a change
 
+<!-- atlasx: describes src/seeitfail/suggest.py src/seeitfail/breaks.py src/seeitfail/diff.py
+  src/seeitfail/touched.py src/seeitfail/trial.py -->
+
 A test can run a line without checking what it does. `seeitfail suggest` finds
 such lines in the code you have just changed. It breaks them, one small edit at
 a time, runs your tests against each edit, and lists the edits no test noticed.

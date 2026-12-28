@@ -1,5 +1,7 @@
 # Restoring after a crash
 
+<!-- atlasx: describes src/seeitfail/restore.py -->
+
 seeitfail puts every file back when a run ends, even when you stop it with
 Ctrl+C or a CI service cancels it. A run killed outright, by `kill -9`, a
 crash or a power cut, gets no chance to: the file it was mutating can stay

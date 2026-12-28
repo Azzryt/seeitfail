@@ -1,5 +1,7 @@
 # How it works
 
+<!-- atlasx: describes src/seeitfail/run.py src/seeitfail/edit.py src/seeitfail/process.py -->
+
 A mutation is one deliberate break in your code: a piece of text replaced by
 another. A spec file lists mutations, and for each one the command that should
 notice it. `seeitfail run` goes through them like this.

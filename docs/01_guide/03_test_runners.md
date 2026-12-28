@@ -1,5 +1,7 @@
 # Test runners
 
+<!-- atlasx: describes src/seeitfail/runners.py src/seeitfail/rust.py -->
+
 seeitfail runs any command, and judges it by its exit code and the `expect`
 texts. For the runners below it knows more: which lines of output name a
 failing test, what a compile error looks like, and how to check, without
