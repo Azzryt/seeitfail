@@ -4,6 +4,8 @@ Versions are YEAR.MONTH.PATCH: see [Releasing](docs/05_infrastructure/runbooks/0
 
 ## Unreleased
 
+## 2026.12.7 (2026-12-29)
+
 - A skill for coding agents, in `plugin/skills/seeitfail`: it teaches an
   agent to prove each test it writes can fail, by writing a spec, running it
   and reporting the verdict. The repository is also a Claude Code plugin, and

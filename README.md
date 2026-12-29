@@ -132,7 +132,7 @@ change to the code has left a spec behind.
 ## In CI
 
 ```yaml
-- uses: Marshal-GG/seeitfail@v2026.12.6
+- uses: Marshal-GG/seeitfail@v2026.12.7
   with:
     command: check
 ```
